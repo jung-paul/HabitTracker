@@ -1,0 +1,515 @@
+/* Strichliste — Aussehen.
+ *
+ * Alle Farben und Maße stehen als Tokens oben; darunter benutzt keine Regel
+ * eine Farbe direkt. Hell und dunkel folgen der Einstellung des Geräts. Der
+ * zweite Dunkel-Block ([data-theme]) ist für Umgebungen, die das Thema von
+ * außen setzen, und wiederholt nur die Werte.
+ *
+ * Schrift ist die des Systems — auf dem iPhone San Francisco, für Zahlen und
+ * Überschriften deren runde Schwester. Eine eigene Schrift müsste geladen
+ * werden, und die App soll ohne Netz starten.
+ */
+
+/* Aufbau: eine Tabelle über die ganze Breite, eine Zeile je Tag, ohne Karten
+   und Kästen — nur Haarlinien. Oben fest die Kopfleiste mit Monat und
+   Spaltentiteln. */
+:root {
+  --grund: #eef1f6;
+  --blatt: #ffffff;      /* die Zeile von heute, Dialoge */
+  --blatt-2: #f4f6fa;
+  --linie: #dbe0e9;      /* zwischen Tagen */
+  --blass: #c3cad6;      /* zwischen Wochen, Leerstellen */
+  --tinte: #131722;
+  --tinte-2: #566072;
+  --tinte-3: #7f8898;
+
+  /* Leitfarbe: Kugelschreiberblau — womit man eine Strichliste eben führt.
+     Sie zeigt heute und was sich antippen lässt. */
+  --acc: #2447c9;
+  --auf-acc: #ffffff;
+  /* Grün heißt: in diesem Zähler steht eine Zahl. Sonst nichts. 4,9:1 mit
+     --auf-gruen. */
+  --gruen: #18804a;
+  --auf-gruen: #ffffff;
+  /* Messing heißt »auffällig«, ohne zu werten: ein »ja«, ein Hinweis. */
+  --messing: #86661d;
+  --messing-blass: #f0e8d2;
+
+  --schatten-tief: 0 24px 60px rgba(19, 23, 34, 0.28);
+
+  --schrift: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --rund: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+
+  /* Höhen der festen Kopfleiste; die Spaltentitel hängen direkt darunter. */
+  --leiste: 52px;
+  --zeile: 44px;         /* Apples Mindestmaß für alles, was man antippt */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --grund: #0c0f15;
+    --blatt: #1a202c;
+    --blatt-2: #1d2330;
+    --linie: #232a37;
+    --blass: #3a4354;
+    --tinte: #eef1f6;
+    --tinte-2: #a3abba;
+    --tinte-3: #78818f;
+    --acc: #86a2ff;
+    --auf-acc: #0c0f15;
+    --gruen: #4fb477;
+    --auf-gruen: #0c0f15;
+    --messing: #cdae68;
+    --messing-blass: #332b19;
+    --schatten-tief: 0 24px 60px rgba(0, 0, 0, 0.6);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --grund: #0c0f15;
+  --blatt: #1a202c;
+  --blatt-2: #1d2330;
+  --linie: #232a37;
+  --blass: #3a4354;
+  --tinte: #eef1f6;
+  --tinte-2: #a3abba;
+  --tinte-3: #78818f;
+  --acc: #86a2ff;
+  --auf-acc: #0c0f15;
+  --gruen: #4fb477;
+  --auf-gruen: #0c0f15;
+  --messing: #cdae68;
+  --messing-blass: #332b19;
+  --schatten-tief: 0 24px 60px rgba(0, 0, 0, 0.6);
+  color-scheme: dark;
+}
+
+/* ---------------------------------------------------------------- Grund */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--grund);
+  color: var(--tinte);
+  /* 17px ist die Grundgröße von iOS; darunter wirkt es auf dem Gerät wie
+     eine verkleinerte Webseite. */
+  font: 17px/1.35 var(--schrift);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Wo die Seite bis unter die Statusleiste reicht, deckt dieser Streifen ab,
+   was sonst über der festen Kopfleiste durchrollte. Sonst ist er 0 hoch. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 10;
+  height: env(safe-area-inset-top, 0px);
+  background: var(--grund);
+}
+
+h1, h2, p, dl, dd { margin: 0; }
+
+button, input { font: inherit; color: inherit; }
+
+button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  /* Ohne das wartet Safari bei jedem Tipp, ob ein Doppeltipp zum Zoomen folgt. */
+  touch-action: manipulation;
+  /* Langes Drücken soll weder Text markieren noch das Safari-Menü öffnen. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+button:disabled { cursor: default; }
+
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+svg { display: block; }
+
+.rahmen {
+  max-width: 34rem;
+  margin-inline: auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 calc(28px + env(safe-area-inset-bottom, 0px));
+}
+
+/* ---------------------------------------------------------------- Tabelle */
+
+.tabelle {
+  width: 100%;
+  /* Getrennte Ränder: mit zusammengelegten bleiben die Linien fester
+     Kopfzellen beim Rollen nicht an ihnen hängen. */
+  border-collapse: separate;
+  border-spacing: 0;
+  /* Feste Spaltenbreiten: sonst schöbe ein langer Ortsname die Zähler aus
+     dem Bild. */
+  table-layout: fixed;
+  font-size: 15px;
+}
+
+/* 78px: »So« plus »24.11.« in voller Länge. Schmaler, und der Punkt hinter
+   dem Monat rutscht unter die Nachbarzelle. */
+.c-tag { width: 78px; }
+/* Ja/Nein und Zähler: so breit wie ihr Name, damit der Spaltentitel ganz
+   dasteht — mindestens 40px zum Antippen, höchstens 72px, damit ein langer
+   Name nicht die Tabelle sprengt. --zeichen setzt app.js je Spalte; 7,2px
+   ist die mittlere Breite eines Zeichens im Spaltentitel. Was danach übrig
+   bleibt, teilen sich die Auswahl-Spalten. */
+.c-klein { width: clamp(40px, calc(14px + var(--zeichen, 3) * 7.2px), 72px); }
+
+.tabelle th, .tabelle td { padding: 0; }
+
+/* Kopf: zwei Zeilen, beide fest. Fest sind die Zellen, nicht der Kopf als
+   Ganzes — das hält in jedem Safari. */
+.leiste th, .titel th {
+  position: sticky;
+  z-index: 3;
+  background: var(--grund);
+}
+
+.leiste th { top: env(safe-area-inset-top, 0px); height: var(--leiste); font-weight: 400; }
+
+.leiste-innen { display: flex; align-items: center; gap: 6px; padding-left: 6px; }
+
+.monat-jetzt {
+  min-width: 0;
+  margin-right: auto;
+  overflow: hidden;
+  font: 700 20px/1.2 var(--rund);
+  letter-spacing: -0.01em;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.probe {
+  flex: none;
+  padding: 3px 8px;
+  border: 1px dashed var(--blass);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--tinte-2);
+}
+
+.titel th {
+  top: calc(env(safe-area-inset-top, 0px) + var(--leiste));
+  height: 28px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--blass);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--tinte-2);
+  text-align: left;
+  /* Die Namen der Spalten vergibt man selbst — ein zu langer wird gekürzt,
+     statt in die Nachbarspalte zu laufen. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.titel th.mittig { padding: 0 2px; text-align: center; }
+
+.monat th {
+  padding: 22px 6px 6px;
+  border-bottom: 1px solid var(--blass);
+  font: 700 15px var(--rund);
+  text-align: left;
+}
+
+.weiter td { padding: 10px 0; text-align: center; }
+
+.tag th, .tag td { height: var(--zeile); border-bottom: 1px solid var(--linie); }
+
+.tag th {
+  padding-left: 6px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.wt { display: inline-block; width: 25px; font-size: 13px; color: var(--tinte-3); }
+.wochenende .wt { font-weight: 600; color: var(--tinte-2); }
+.wochenschluss th, .wochenschluss td { border-bottom-color: var(--blass); }
+.zukunft .dt { color: var(--tinte-3); }
+
+/* Heute: die eine Zeile, die hervortritt. */
+.heute th, .heute td { background: var(--blatt); }
+.heute th { border-radius: 10px 0 0 10px; font-weight: 700; }
+.heute td:last-child { border-radius: 0 10px 10px 0; }
+.heute th, .heute .wt { color: var(--acc); }
+
+/* ---------------------------------------------------------------- Zellen */
+
+.zelle {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: var(--zeile);
+  padding: 0 4px 0 6px;
+  text-align: left;
+}
+
+.zelle.mittig { justify-content: center; padding: 0; }
+.zelle:active { background: var(--blatt-2); }
+/* Nach innen: außen läge der Rahmen unter der Nachbarzelle. */
+.zelle:focus-visible { outline-offset: -2px; }
+
+.wort, .platz { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.platz { color: var(--tinte-3); }
+
+/* Leerstelle in der Zeile von heute: »hier fehlt noch etwas«. */
+.offen { width: 16px; height: 16px; border: 1.5px dashed var(--blass); border-radius: 50%; }
+
+.ja, .nein { font-size: 13px; }
+.ja { padding: 3px 7px; border-radius: 7px; background: var(--messing-blass); font-weight: 600; color: var(--messing); }
+.nein { color: var(--tinte-3); }
+
+.zahl {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--gruen);
+  color: var(--auf-gruen);
+  font: 700 15px var(--rund);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- Knöpfe */
+
+/* Eigene Namen (haupt, flach): kurze Wörter wie »voll« oder »leer« wären
+   schnell doppelt belegt, und dann erbt eine Tabellenzelle Knopfmaße. */
+.haupt, .flach {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: 12px;
+  font-weight: 600;
+}
+
+.haupt { background: var(--acc); color: var(--auf-acc); }
+.haupt:disabled { opacity: 0.4; }
+.flach { color: var(--acc); }
+.flach:active { background: var(--blatt-2); }
+.flach.klein { min-height: 40px; padding: 0 10px; font-size: 15px; }
+
+.rund {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--linie);
+  border-radius: 50%;
+  background: var(--blatt);
+}
+
+.rund svg { width: 20px; height: 20px; }
+.rund:disabled { opacity: 0.35; }
+.rund:active:not(:disabled) { background: var(--blatt-2); }
+
+.knoepfe { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+.knopfartig { position: relative; cursor: pointer; }
+.knopfartig:focus-within { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+/* Das Dateifeld bleibt bedienbar, ist aber nicht zu sehen: der Text des
+   Etiketts ist der Knopf. */
+.unsichtbar { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+/* ---------------------------------------------------------------- Dialog */
+
+.dialog {
+  width: min(22rem, calc(100vw - 32px));
+  /* Oben statt mittig: so bleibt das Feld über der Tastatur. */
+  margin: 12vh auto auto;
+  /* Kein Innenabstand am Dialog selbst: sonst zählte ein Tipp auf den Rand
+     als Tipp daneben und schlösse ihn. */
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background: var(--blatt);
+  color: var(--tinte);
+  box-shadow: var(--schatten-tief);
+}
+
+/* Feste Farbe: ::backdrop erbt in älterem Safari keine Tokens von :root.
+   Ein dunkler Schleier passt in beiden Themen. */
+.dialog::backdrop { background: rgba(8, 10, 16, 0.5); }
+
+.dialog-innen { display: flex; flex-direction: column; gap: 14px; padding: 20px; }
+
+h2 { font: 700 20px/1.2 var(--rund); }
+
+.dialog-innen .leise { margin-top: -10px; }
+
+.leise { font-size: 14px; color: var(--tinte-2); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.chip {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--linie);
+  border-radius: 22px;
+  background: var(--blatt-2);
+  font-weight: 600;
+}
+
+.chip:active { border-color: var(--acc); }
+.chip.gewaehlt { border-color: var(--acc); background: var(--acc); color: var(--auf-acc); }
+
+/* Zahlen als Tastenfeld: drei in einer Reihe, neun füllen es genau. */
+.chips.zahlen { display: grid; grid-template-columns: repeat(3, 1fr); }
+.chips.zahlen .chip { padding: 0; border-radius: 12px; font: 700 19px var(--rund); }
+
+.neu { display: flex; gap: 8px; }
+
+input[type="text"] {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--linie);
+  border-radius: 12px;
+  background: var(--grund);
+  /* Unter 16px zoomt Safari beim Antippen in das Feld hinein. */
+  font-size: 17px;
+}
+
+input[type="text"]:focus { outline: 2px solid var(--acc); outline-offset: 0; border-color: var(--acc); }
+input::placeholder { color: var(--tinte-3); }
+
+/* ---------------------------------------------------------------- Mehr */
+
+.seite { display: flex; flex-direction: column; gap: 18px; padding-top: 14px; }
+
+/* Erster Start */
+.einstieg { max-width: 34ch; color: var(--tinte-2); }
+.stapel { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.stapel .flach { padding-left: 0; }
+
+/* Liste der Spalten: links öffnet die Zeile das Formular, rechts wird sortiert. */
+.liste { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.eintrag { display: flex; align-items: center; border-bottom: 1px solid var(--linie); }
+.eintrag:first-child { border-top: 1px solid var(--linie); }
+
+.oeffnen {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 6px;
+  text-align: left;
+}
+
+.oeffnen:active { background: var(--blatt-2); }
+.name { font-weight: 600; overflow-wrap: anywhere; }
+.unterzeile { font-size: 13px; color: var(--tinte-2); }
+.ordnen { display: flex; flex: none; gap: 6px; }
+
+.abschnitt > .haupt { align-self: flex-start; }
+
+/* Formular einer Spalte */
+.feld { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.feld > span { font-size: 14px; font-weight: 600; color: var(--tinte-2); }
+.feld input[type="text"] { flex: none; background: var(--blatt); }
+
+.wahl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--linie);
+  border-radius: 12px;
+  background: var(--blatt-2);
+}
+
+.wahl button { height: 40px; border-radius: 9px; font-size: 15px; font-weight: 600; color: var(--tinte-2); }
+.wahl .gewaehlt { background: var(--blatt); color: var(--tinte); box-shadow: 0 1px 2px var(--blass); }
+
+.festeart { font-weight: 600; }
+.fehler { font-size: 15px; font-weight: 600; color: var(--messing); }
+
+.gefahr {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--linie);
+  font-size: 15px;
+}
+
+.gefahr .knoepfe { align-self: stretch; }
+.gefahr > .flach { padding-left: 0; }
+
+.kopf { display: flex; align-items: center; gap: 12px; }
+
+h1 { font: 700 26px/1.15 var(--rund); letter-spacing: -0.01em; }
+
+.abschnitt {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--linie);
+}
+
+.abschnitt p { font-size: 15px; color: var(--tinte-2); }
+
+.hilfe { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 16px; font-size: 15px; }
+.hilfe dt { font-weight: 600; white-space: nowrap; }
+.hilfe dd { color: var(--tinte-2); }
+
+.hinweis {
+  padding: 8px 12px;
+  border: 1px dashed var(--blass);
+  border-radius: 10px;
+  font-size: 14px;
+  color: var(--tinte-2);
+}
+
+.warnung {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 20;
+  padding: 10px max(16px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  background: var(--messing-blass);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--messing);
+}
+
+/* Sehr schmale Geräte (iPhone SE der ersten Generation, Anzeigezoom): alles
+   eine Spur enger, damit Ort und Sport noch lesbar bleiben. */
+@media (max-width: 22.5rem) {
+  .tabelle { font-size: 14px; }
+  .c-tag { width: 74px; }
+  .c-klein { width: clamp(34px, calc(10px + var(--zeichen, 3) * 6.6px), 62px); }
+  .wt { width: 22px; font-size: 12px; }
+  .titel th { padding: 0 3px 0 6px; font-size: 12px; }
+  .probe { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}

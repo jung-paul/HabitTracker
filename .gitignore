@@ -1,0 +1,8 @@
+# Was der Rundgang erzeugt
+test/bilder/
+
+# Sicherungen aus der App enthalten die eigenen Einträge
+strichliste-*.json
+
+node_modules/
+.DS_Store

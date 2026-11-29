@@ -1,0 +1,49 @@
+<!doctype html>
+<!--
+  Strichliste — die eine Seite der App.
+
+  Sie enthält nichts als den Rahmen: was zu sehen ist, baut app.js. Die
+  Angaben im Kopf sind das, was Safari braucht, um die Seite über
+  »Zum Home-Bildschirm« wie eine App zu behandeln — eigenes Symbol, kein
+  Browserrahmen, eigener Speicher.
+
+  Alle Adressen sind relativ (kein führender Schrägstrich): GitHub Pages
+  liefert die App unter /<Repository>/ aus, nicht unter /.
+-->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<!-- viewport-fit=cover: die Seite darf bis unter den Home-Balken reichen;
+     die Leiste hält selbst Abstand (env(safe-area-inset-bottom)). -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Strichliste</title>
+<meta name="description" content="Eine Zeile je Tag.">
+
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Strichliste">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<!-- Dieselben Werte wie --grund in stil.css, hell und dunkel. -->
+<meta name="theme-color" content="#eef1f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c0f15" media="(prefers-color-scheme: dark)">
+
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="stil.css">
+</head>
+<body>
+<div id="app"></div>
+<noscript><p style="padding:16px">Die Strichliste braucht JavaScript.</p></noscript>
+
+<script type="module" src="app.js"></script>
+<script>
+  // Der Service Worker hält die App ohne Netz startbar. Er läuft nur über
+  // https (oder localhost); im Heimnetz über http fehlt er einfach, und die
+  // App geht trotzdem.
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+</script>
+</body>
+</html>

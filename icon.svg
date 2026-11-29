@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Ein volles Bündel: vier Striche, der fünfte quer. Randlos, weil iOS die
+       Ecken selbst abrundet; die Striche bleiben in den mittleren 60 %, damit
+       auch eine runde Maske nichts abschneidet. -->
+  <rect width="512" height="512" fill="#2447c9"/>
+  <g fill="none" stroke="#ffffff" stroke-width="30" stroke-linecap="round">
+    <path d="M169 158v196M227 158v196M285 158v196M343 158v196"/>
+    <path d="M124 312L388 200"/>
+  </g>
+</svg>

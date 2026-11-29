@@ -1,0 +1,640 @@
+// Strichliste — Zeigen.
+//
+// Die ganze Oberfläche in einer Datei, ohne Framework. Die App ist eine
+// laufende Tabelle: oben die Vergangenheit, nach unten geht es in die
+// Zukunft, eine Zeile je Tag. Beim Öffnen steht heute in der Mitte.
+//
+// Welche Spalten die Tabelle hat, legt man in der App an (drei Punkte oben
+// rechts). Eingetragen wird in der Zelle selbst, mit so wenig Tipps wie
+// möglich — je nach Art der Spalte:
+//   Auswahl   — Tipp öffnet die Auswahl mit dem, was schon einmal dastand
+//   Ja / Nein — Tipp wechselt ja, nein, leer
+//   Zähler    — Tipp zählt 1; ein Tipp auf die Zahl ändert sie
+//
+// Was hier steht, *zeigt* nur. Was in eine Zelle darf, was vorgeschlagen
+// wird und was eine gültige Spalte ist, entscheidet logik.js — und wird dort
+// geprüft.
+
+import {
+  HOECHSTENS_SPALTEN, tagKey, tagDatum, tagPlus, tageZwischen, tageReihe, feld,
+  setzeFeld, naechstesJaNein, vorschlaege, angleichen, neueSpaltenId,
+  speichereSpalte, entferneSpalte, verschiebeSpalte, ersterTag, leereDaten,
+  pruefeDaten, zaehleTage,
+} from './logik.js';
+import { beispielDaten } from './beispiel.js';
+
+const SCHLUESSEL = 'strichliste.v1';
+const wurzel = document.getElementById('app');
+
+// Beispielmodus: zeigt erfundene Daten und speichert nichts. Über die Adresse
+// (?beispiel) beim Entwickeln, über das Attribut dort, wo die Seite
+// eingebettet läuft und keine Adresse mitbekommt.
+const BEISPIEL = wurzel.hasAttribute('data-beispiel')
+  || new URLSearchParams(location.search).has('beispiel');
+
+const heuteKey = () => tagKey(new Date());
+
+// ---------------------------------------------------------------- Speicher
+
+function laden() {
+  if (BEISPIEL) return beispielDaten(heuteKey());
+  let roh = null;
+  try {
+    roh = localStorage.getItem(SCHLUESSEL);
+    return roh ? pruefeDaten(JSON.parse(roh)) : leereDaten();
+  } catch {
+    // Unlesbares nicht überschreiben, sondern beiseitelegen: beim nächsten
+    // Speichern wäre es sonst endgültig weg, obwohl es sich vielleicht noch
+    // von Hand retten ließe.
+    try { if (roh) localStorage.setItem(`${SCHLUESSEL}.defekt`, roh); } catch { /* voll oder gesperrt */ }
+    return leereDaten();
+  }
+}
+
+function speichern() {
+  if (BEISPIEL) return;
+  let gelungen = true;
+  try {
+    localStorage.setItem(SCHLUESSEL, JSON.stringify(z.daten));
+  } catch {
+    gelungen = false;
+  }
+  // Die Warnung hängt am Dokument, nicht an einer Ansicht: eine Zelle zu
+  // ändern zeichnet nur ihre Zeile neu, und die Warnung muss trotzdem kommen.
+  document.getElementById('warnung')?.remove();
+  if (!gelungen) {
+    document.body.append(h('p', { id: 'warnung', class: 'warnung', role: 'alert' },
+      'Die letzte Änderung konnte nicht gespeichert werden. Ist der Speicher des Geräts voll?'));
+  }
+}
+
+// ---------------------------------------------------------------- Zustand
+
+const z = {
+  daten: laden(),
+  ansicht: 'tabelle',  // tabelle | mehr
+  zurueck: 0,          // so viele Tage vor heute beginnt die Tabelle
+  voraus: 14,          // so viele Tage nach heute endet sie
+  gezeichnetAm: null,  // an welchem Tag zuletzt gezeichnet wurde
+  formular: null,      // die Spalte, die gerade angelegt oder geändert wird
+  einlesen: null,      // geprüfte Sicherung, die auf Bestätigung wartet
+  meldung: null,
+};
+
+// Wie weit zurück die Tabelle beim Öffnen reicht: bis eine Woche vor dem
+// ersten Eintrag, mindestens drei Wochen (damit sich nachtragen lässt),
+// höchstens zehn (damit auch nach Jahren nicht tausend Zeilen entstehen —
+// Älteres holt der Knopf oben).
+function anfangsweite() {
+  const erster = ersterTag(z.daten);
+  const alt = erster ? tageZwischen(erster, heuteKey()) + 7 : 0;
+  return Math.min(Math.max(alt, 21), 70);
+}
+z.zurueck = anfangsweite();
+
+function aendere(daten) {
+  z.daten = daten;
+  speichern();
+  zeichne();
+}
+
+// ---------------------------------------------------------------- Bausteine
+
+// Baut ein Element. Texte gehen immer als Kinder hinein (textContent), nie
+// über html — das ist nur für die festen Bildzeichen unten da.
+function h(name, eigenschaften = {}, ...kinder) {
+  const el = document.createElement(name);
+  for (const [k, v] of Object.entries(eigenschaften)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'html') el.innerHTML = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kind of kinder.flat(Infinity)) {
+    if (kind != null && kind !== false) el.append(kind);
+  }
+  return el;
+}
+
+const strich = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const BILD = {
+  links: strich('M14.5 6l-6 6 6 6'),
+  hoch: strich('M6 14.5l6-6 6 6'),
+  runter: strich('M6 9.5l6 6 6-6'),
+  mehr: strich('M5.5 12h.01M12 12h.01M18.5 12h.01'),
+};
+
+const knopf = (bild, name, eigenschaften = {}) => h('button', {
+  type: 'button', class: 'rund', 'aria-label': name, html: BILD[bild], ...eigenschaften,
+});
+
+// ---------------------------------------------------------------- Schrift
+
+const WOCHENTAG = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const tagLang = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+const monatLang = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' });
+const mehrzahl = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
+
+// Die drei Arten in Worten — für das Formular und die Bedienungshilfe.
+const ART = {
+  auswahl: { name: 'Auswahl', sagt: 'Text zum Auswählen, etwa ein Ort oder eine Sportart. Was du einträgst, wird beim nächsten Mal vorgeschlagen.' },
+  janein: { name: 'Ja / Nein', sagt: 'Jeder Tipp wechselt weiter: ja, nein, leer.' },
+  zaehler: { name: 'Zähler', sagt: 'Zählt, wie oft. Der erste Tipp zählt 1, die Zelle wird grün; ein Tipp auf die Zahl ändert oder leert sie.' },
+};
+
+// ---------------------------------------------------------------- Zellen
+
+// Eine Zelle ändern zeichnet nur ihre Zeile neu. Die ganze Tabelle neu zu
+// bauen wäre bei jedem Tipp spürbar, und die Seite könnte dabei springen.
+function aendereFeld(tag, id, wert) {
+  z.daten = setzeFeld(z.daten, tag, id, wert);
+  speichern();
+  const alt = document.getElementById(`tag-${tag}`);
+  if (!alt) return;
+  const neu = reihe(tag, heuteKey());
+  alt.replaceWith(neu);
+  // Der Fokus säße sonst auf einem Knopf, den es nicht mehr gibt — wer mit
+  // Tastatur bedient, finge wieder ganz oben an.
+  neu.querySelector(`[data-spalte="${id}"]`)?.focus({ preventScroll: true });
+}
+
+function zelle(s, tag, istHeute) {
+  const wert = feld(z.daten, tag, s.id);
+  const wo = `${s.titel}, ${tagLang.format(tagDatum(tag))}`;
+  // Leere Zellen bleiben leer — außer heute: dort steht blass, was fehlt.
+  // Die Zeile von heute ist die, die ausgefüllt werden will.
+  const offen = istHeute && h('span', { class: 'offen', 'aria-hidden': 'true' });
+
+  if (s.art === 'auswahl') {
+    return h('button', {
+      type: 'button', class: 'zelle', 'data-spalte': s.id, 'aria-label': `${wo}: ${wert ?? 'leer'}`,
+      onclick: () => waehleText(s, tag),
+    }, wert !== undefined
+      ? h('span', { class: 'wort' }, wert)
+      : istHeute && h('span', { class: 'platz', 'aria-hidden': 'true' }, s.titel));
+  }
+
+  if (s.art === 'janein') {
+    const sagt = wert === true ? 'ja' : wert === false ? 'nein' : 'leer';
+    return h('button', {
+      type: 'button', class: 'zelle mittig', 'data-spalte': s.id, 'aria-label': `${wo}: ${sagt}`,
+      onclick: () => aendereFeld(tag, s.id, naechstesJaNein(wert)),
+    }, wert === undefined ? offen : h('span', { class: wert ? 'ja' : 'nein' }, sagt));
+  }
+
+  return h('button', {
+    type: 'button', class: 'zelle mittig', 'data-spalte': s.id, 'aria-label': `${wo}: ${wert ?? 'leer'}`,
+    // Der erste Tipp zählt 1 — das ist der häufigste Eintrag und soll einen
+    // Tipp kosten. Steht schon eine Zahl da, öffnet der Tipp die Auswahl:
+    // so ändert ein versehentlicher Tipp nie still einen vorhandenen Wert.
+    onclick: () => (wert ? waehleZahl(s, tag) : aendereFeld(tag, s.id, 1)),
+  }, wert ? h('span', { class: 'zahl' }, String(wert)) : offen);
+}
+
+function reihe(tag, heute) {
+  const d = tagDatum(tag);
+  const wt = d.getDay(); // 0 = Sonntag
+  const klasse = ['tag',
+    tag === heute && 'heute',
+    tag > heute && 'zukunft',
+    (wt === 0 || wt === 6) && 'wochenende',
+    // Nach dem Sonntag eine kräftigere Linie: die Woche als Block lesbar.
+    wt === 0 && 'wochenschluss',
+  ].filter(Boolean).join(' ');
+  return h('tr', { class: klasse, id: `tag-${tag}`, 'data-tag': tag },
+    h('th', { scope: 'row' },
+      h('span', { class: 'wt' }, WOCHENTAG[wt]),
+      h('span', { class: 'dt' }, `${d.getDate()}.${d.getMonth() + 1}.`)),
+    z.daten.spalten.map((s) => h('td', {}, zelle(s, tag, tag === heute))));
+}
+
+// ---------------------------------------------------------------- Auswahl
+
+// Auswahl und Eingabe als Dialog oben am Bildschirm: unten läge ein
+// Textfeld auf dem iPhone unter der Tastatur.
+function oeffne(titel, unter, baue) {
+  const dialog = h('dialog', { class: 'dialog' });
+  const schliesse = () => dialog.close();
+  dialog.append(h('div', { class: 'dialog-innen' },
+    h('h2', {}, titel),
+    h('p', { class: 'leise' }, unter),
+    baue(schliesse)));
+  // Ein Tipp daneben schließt. Das Ziel ist nur dann der Dialog selbst, wenn
+  // der Tipp auf dem Schleier landet — der Inhalt füllt den Dialog ganz aus.
+  dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+  dialog.addEventListener('close', () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+  return dialog;
+}
+
+const fuss = (jetzt, nimm, schliesse) => h('div', { class: 'knoepfe' },
+  jetzt !== undefined && h('button', { type: 'button', class: 'flach', onclick: () => nimm(undefined) }, 'Leeren'),
+  h('button', { type: 'button', class: 'flach', onclick: schliesse }, 'Abbrechen'));
+
+// Das »lernende Dropdown«: oben, was in dieser Spalte schon einmal stand,
+// darunter ein Feld für Neues. Was neu eingetragen wird, steht beim nächsten
+// Mal oben mit dabei.
+function waehleText(s, tag) {
+  const jetzt = feld(z.daten, tag, s.id);
+  const liste = vorschlaege(z.daten, s.id, heuteKey());
+  let eingabe;
+  oeffne(s.titel, tagLang.format(tagDatum(tag)), (schliesse) => {
+    const nimm = (wert) => { schliesse(); aendereFeld(tag, s.id, wert); };
+    eingabe = h('input', {
+      id: 'neu-feld', type: 'text', maxlength: 30, autocomplete: 'off',
+      placeholder: liste.length ? 'Etwas anderes' : `${s.titel} eintippen`,
+      'aria-label': `${s.titel} eintippen`,
+    });
+    return [
+      liste.length > 0 && h('div', { class: 'chips' },
+        // Zwölf genügen; mehr wäre eine Liste zum Suchen, kein Griff.
+        liste.slice(0, 12).map((v) => h('button', {
+          type: 'button', class: v === jetzt ? 'chip gewaehlt' : 'chip',
+          'aria-pressed': String(v === jetzt), onclick: () => nimm(v),
+        }, v))),
+      h('form', {
+        class: 'neu',
+        onsubmit: (e) => {
+          e.preventDefault();
+          const text = eingabe.value.trim();
+          if (!text) { eingabe.focus(); return; }
+          nimm(angleichen(text, liste));
+        },
+      }, eingabe, h('button', { type: 'submit', class: 'haupt' }, 'Eintragen')),
+      fuss(jetzt, nimm, schliesse),
+    ];
+  });
+  // Die Tastatur nur dann gleich öffnen, wenn es nichts auszuwählen gibt.
+  // Sonst verdeckte sie beim häufigsten Fall — antippen, fertig — den halben
+  // Bildschirm.
+  if (liste.length) document.activeElement?.blur?.();
+  else eingabe.focus();
+}
+
+function waehleZahl(s, tag) {
+  const jetzt = feld(z.daten, tag, s.id);
+  oeffne(s.titel, tagLang.format(tagDatum(tag)), (schliesse) => {
+    const nimm = (wert) => { schliesse(); aendereFeld(tag, s.id, wert); };
+    const chips = [];
+    // 1 bis 9 als Tastenfeld, drei in einer Reihe.
+    for (let n = 1; n <= 9; n += 1) {
+      chips.push(h('button', {
+        type: 'button', class: n === jetzt ? 'chip gewaehlt' : 'chip',
+        'aria-pressed': String(n === jetzt), onclick: () => nimm(n),
+      }, String(n)));
+    }
+    return [h('div', { class: 'chips zahlen' }, chips), fuss(jetzt, nimm, schliesse)];
+  });
+  document.activeElement?.blur?.();
+}
+
+// ---------------------------------------------------------------- Tabelle
+
+function geheZuMehr() {
+  z.ansicht = 'mehr';
+  zeichne();
+  window.scrollTo(0, 0);
+}
+
+// Der erste Start: ohne Spalten gibt es keine Tabelle zu zeigen.
+function ansichtAnfang() {
+  return h('main', { class: 'rahmen seite' },
+    h('h1', {}, 'Strichliste'),
+    h('p', { class: 'einstieg' }, 'Eine Zeile je Tag. Lege zuerst die Spalten an – was du jeden Tag festhalten willst: einen Ort, eine Sportart, etwas zum Abhaken oder zum Zählen.'),
+    h('div', { class: 'stapel' },
+      h('button', { type: 'button', class: 'haupt', onclick: () => oeffneFormular(null) }, 'Erste Spalte anlegen'),
+      // Der Weg für ein neues iPhone: nichts anlegen, die Sicherung einlesen.
+      !BEISPIEL && h('button', { type: 'button', class: 'flach', onclick: geheZuMehr }, 'Sicherung einlesen')));
+}
+
+function ansichtTabelle(heute) {
+  const spalten = z.daten.spalten;
+  if (!spalten.length) return ansichtAnfang();
+
+  const von = tagPlus(heute, -z.zurueck);
+  const bis = tagPlus(heute, z.voraus);
+  const breite = spalten.length + 1;
+
+  const kopf = h('thead', {},
+    h('tr', { class: 'leiste' },
+      h('th', { colspan: breite },
+        h('div', { class: 'leiste-innen' },
+          // Zeigt den Monat der obersten sichtbaren Zeile, siehe merkeMonat().
+          h('span', { id: 'monat-jetzt', class: 'monat-jetzt' }, monatLang.format(tagDatum(heute))),
+          // Kurz gehalten: daneben muss »September 2026« ganz Platz haben.
+          BEISPIEL && h('span', { class: 'probe' }, 'Beispiel'),
+          h('button', { type: 'button', class: 'flach klein', onclick: () => zeigeHeute(true) }, 'Heute'),
+          knopf('mehr', 'Spalten und Sicherung', { onclick: geheZuMehr })))),
+    h('tr', { class: 'titel' },
+      h('th', { scope: 'col' }, 'Tag'),
+      spalten.map((s) => h('th', {
+        scope: 'col', class: s.art === 'auswahl' ? '' : 'mittig', title: s.titel,
+      }, s.titel))));
+
+  const weiter = (text, tu) => h('tr', { class: 'weiter' },
+    h('td', { colspan: breite }, h('button', { type: 'button', class: 'flach klein', onclick: tu }, text)));
+
+  const rumpf = h('tbody', {});
+  rumpf.append(weiter('Frühere Tage zeigen', () => {
+    // Oben wachsen lassen, ohne dass die Seite springt: um so viel
+    // weiterrollen, wie oben dazugekommen ist.
+    const hoehe = document.documentElement.scrollHeight;
+    const stand = window.scrollY;
+    z.zurueck += 56;
+    zeichne();
+    window.scrollTo(0, stand + document.documentElement.scrollHeight - hoehe);
+    // zeichne() hat den Monat noch vor dem Weiterrollen abgelesen.
+    merkeMonat();
+  }));
+  let monat = null;
+  for (const tag of tageReihe(von, bis)) {
+    if (tag.slice(0, 7) !== monat) {
+      monat = tag.slice(0, 7);
+      rumpf.append(h('tr', { class: 'monat' },
+        h('th', { colspan: breite, scope: 'colgroup' }, monatLang.format(tagDatum(tag)))));
+    }
+    rumpf.append(reihe(tag, heute));
+  }
+  rumpf.append(weiter('Weitere Tage zeigen', () => { z.voraus += 28; zeichne(); }));
+
+  return h('main', { class: 'rahmen' },
+    h('table', { class: 'tabelle', 'aria-label': 'Tage' },
+      h('colgroup', {},
+        h('col', { class: 'c-tag' }),
+        // Schmale Spalten sind so breit wie ihr Name (--zeichen, in stil.css
+        // zu einer Breite verrechnet); die Auswahl-Spalten teilen sich, was
+        // übrig bleibt.
+        spalten.map((s) => (s.art === 'auswahl'
+          ? h('col', {})
+          : h('col', { class: 'c-klein', style: `--zeichen:${s.titel.length}` })))),
+      kopf, rumpf));
+}
+
+// Rollt heute in die Mitte: darüber die letzten Tage, darunter die nächsten.
+// Selbst gerechnet statt scrollIntoView — das dürfte, wo die Seite
+// eingebettet läuft, auch die Seite drumherum verschieben.
+function zeigeHeute(sanft) {
+  const zeile = document.getElementById(`tag-${heuteKey()}`);
+  if (!zeile) return;
+  const r = zeile.getBoundingClientRect();
+  const ruhig = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  window.scrollTo({
+    top: window.scrollY + r.top - (window.innerHeight - r.height) / 2,
+    behavior: sanft && !ruhig ? 'smooth' : 'auto',
+  });
+}
+
+// Schreibt in die Kopfleiste, in welchem Monat man gerade ist: der Monat der
+// ersten Zeile unter dem festen Kopf.
+function merkeMonat() {
+  const schild = document.getElementById('monat-jetzt');
+  const titel = wurzel.querySelector('.titel th');
+  if (!schild || !titel || document.querySelector('dialog[open]')) return;
+  const unten = titel.getBoundingClientRect().bottom;
+  let zeile = document.elementFromPoint(window.innerWidth / 2, unten + 4)?.closest('tr');
+  // Auf einer Zeile ohne Tag gelandet (Monatszeile, der Knopf ganz oben):
+  // es gilt der nächste Tag darunter.
+  while (zeile && !zeile.dataset.tag) zeile = zeile.nextElementSibling;
+  const tag = zeile?.dataset?.tag;
+  if (!tag) return;
+  const text = monatLang.format(tagDatum(tag));
+  if (schild.textContent !== text) schild.textContent = text;
+}
+
+// ---------------------------------------------------------------- Spalten
+
+function oeffneFormular(s) {
+  z.formular = s
+    ? { id: s.id, titel: s.titel, art: s.art, vorschlaege: (s.vorschlaege ?? []).join(', '), neu: false }
+    : { id: neueSpaltenId(z.daten), titel: '', art: 'auswahl', vorschlaege: '', neu: true, fokus: true };
+  z.ansicht = 'mehr';
+  z.meldung = null;
+  zeichne();
+  window.scrollTo(0, 0);
+}
+
+function sichereFormular() {
+  const f = z.formular;
+  if (!f.titel.trim()) {
+    f.fehler = 'Gib der Spalte einen Namen.';
+    zeichne();
+    return;
+  }
+  z.formular = null;
+  aendere(speichereSpalte(z.daten, { id: f.id, titel: f.titel, art: f.art, vorschlaege: f.vorschlaege }));
+}
+
+function ansichtFormular() {
+  const f = z.formular;
+  const feldFuer = (id, titel, schluessel, extra = {}) => h('label', { class: 'feld', for: id },
+    h('span', {}, titel),
+    h('input', {
+      id, type: 'text', autocomplete: 'off', value: f[schluessel],
+      // Nur mitschreiben, nicht neu zeichnen: sonst verlöre das Feld bei
+      // jedem Buchstaben den Fokus. Eine alte Fehlermeldung geht dabei von
+      // Hand weg — sie gilt nicht mehr, sobald jemand nachbessert.
+      oninput: (e) => {
+        f[schluessel] = e.target.value;
+        if (f.fehler) { f.fehler = null; wurzel.querySelector('.fehler')?.remove(); }
+      },
+      ...extra,
+    }));
+
+  const art = (wert) => h('button', {
+    type: 'button', class: f.art === wert ? 'gewaehlt' : '', 'aria-pressed': String(f.art === wert),
+    onclick: () => { f.art = wert; zeichne(); },
+  }, ART[wert].name);
+
+  return h('form', {
+    class: 'rahmen seite', novalidate: true,
+    onsubmit: (e) => { e.preventDefault(); sichereFormular(); },
+  },
+  h('h1', {}, f.neu ? 'Neue Spalte' : 'Spalte ändern'),
+  feldFuer('f-titel', 'Name', 'titel', { maxlength: 20, placeholder: 'zum Beispiel Ort', 'data-fokus': f.fokus }),
+  // Schmale Spalten: ein kurzer Name lässt den breiten mehr Platz.
+  f.art !== 'auswahl' && h('p', { class: 'leise' }, 'Die Spalte wird so breit wie ihr Name. Ein kurzer Name oder eine Abkürzung lässt den anderen mehr Platz.'),
+  h('div', { class: 'feld' },
+    h('span', {}, 'Art'),
+    // Nur beim Anlegen wählbar: aus den Texten einer Auswahl ließe sich
+    // nachträglich kein Zählerstand machen.
+    f.neu
+      ? h('div', { class: 'wahl' }, art('auswahl'), art('janein'), art('zaehler'))
+      : h('p', { class: 'festeart' }, ART[f.art].name),
+    h('p', { class: 'leise' }, f.neu ? ART[f.art].sagt : 'Die Art lässt sich nachträglich nicht ändern.')),
+  f.art === 'auswahl' && feldFuer('f-vorschlaege', 'Vorschläge für den Anfang', 'vorschlaege', {
+    placeholder: 'zum Beispiel Laufen, Gym', autocapitalize: 'words',
+  }),
+  f.art === 'auswahl' && h('p', { class: 'leise' }, 'Mit Komma getrennt, kann leer bleiben. Alles, was du später einträgst, kommt von selbst dazu.'),
+  f.fehler && h('p', { class: 'fehler', role: 'alert' }, f.fehler),
+  h('div', { class: 'knoepfe' },
+    h('button', { type: 'button', class: 'flach', onclick: () => { z.formular = null; zeichne(); } }, 'Abbrechen'),
+    h('button', { type: 'submit', class: 'haupt' }, 'Speichern')),
+  !f.neu && h('div', { class: 'gefahr' },
+    f.loeschen
+      ? [h('p', {}, `»${f.titel}« mit allen Einträgen dieser Spalte löschen? Das lässt sich nicht zurückholen.`),
+        h('div', { class: 'knoepfe' },
+          h('button', { type: 'button', class: 'flach', onclick: () => { f.loeschen = false; zeichne(); } }, 'Behalten'),
+          h('button', {
+            type: 'button', class: 'haupt', onclick: () => { z.formular = null; aendere(entferneSpalte(z.daten, f.id)); },
+          }, 'Endgültig löschen'))]
+      : h('button', { type: 'button', class: 'flach', onclick: () => { f.loeschen = true; zeichne(); } }, 'Spalte löschen')));
+}
+
+function abschnittSpalten() {
+  const spalten = z.daten.spalten;
+  const voll = spalten.length >= HOECHSTENS_SPALTEN;
+  return h('section', { class: 'abschnitt' },
+    h('h2', {}, 'Spalten'),
+    spalten.length > 0 && h('ul', { class: 'liste' },
+      spalten.map((s, i) => h('li', { class: 'eintrag' },
+        h('button', { type: 'button', class: 'oeffnen', onclick: () => oeffneFormular(s) },
+          h('span', { class: 'name' }, s.titel),
+          h('span', { class: 'unterzeile' }, ART[s.art].name)),
+        h('span', { class: 'ordnen' },
+          knopf('hoch', `${s.titel} nach vorn`, { disabled: i === 0, onclick: () => aendere(verschiebeSpalte(z.daten, s.id, -1)) }),
+          knopf('runter', `${s.titel} nach hinten`, { disabled: i === spalten.length - 1, onclick: () => aendere(verschiebeSpalte(z.daten, s.id, 1)) }))))),
+    spalten.length > 0 && h('p', { class: 'leise' }, 'Von oben nach unten ist in der Tabelle von links nach rechts.'),
+    h('button', { type: 'button', class: 'haupt', disabled: voll, onclick: () => oeffneFormular(null) }, 'Neue Spalte'),
+    voll && h('p', { class: 'leise' }, `Mehr als ${HOECHSTENS_SPALTEN} Spalten passen auf dem iPhone nicht nebeneinander.`));
+}
+
+// ---------------------------------------------------------------- Sicherung
+
+async function sichern() {
+  const name = `strichliste-${heuteKey()}.json`;
+  const datei = new File([JSON.stringify(z.daten, null, 1)], name, { type: 'application/json' });
+  // Auf dem iPhone über »Teilen«: aus einer App auf dem Home-Bildschirm
+  // heraus ist das der Weg, eine Datei in »Dateien« abzulegen. Ein
+  // Download-Link tut dort nichts Verlässliches.
+  try {
+    if (navigator.canShare?.({ files: [datei] })) {
+      await navigator.share({ files: [datei] });
+      return;
+    }
+  } catch (e) {
+    if (e.name === 'AbortError') return; // selbst abgebrochen
+  }
+  const adresse = URL.createObjectURL(datei);
+  const link = h('a', { href: adresse, download: name });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(adresse), 10000);
+}
+
+async function liesSicherung(e) {
+  const datei = e.target.files?.[0];
+  if (!datei) return;
+  try {
+    z.einlesen = pruefeDaten(JSON.parse(await datei.text()));
+    z.meldung = null;
+  } catch (fehler) {
+    z.einlesen = null;
+    z.meldung = fehler instanceof SyntaxError
+      ? 'Die Datei lässt sich nicht lesen. Ist es eine Sicherung aus der Strichliste?'
+      : fehler.message;
+  }
+  zeichne();
+}
+
+function abschnittSicherung() {
+  if (BEISPIEL) {
+    return h('section', { class: 'abschnitt' },
+      h('h2', {}, 'Sicherung'),
+      h('p', {}, 'Das hier ist die Vorschau mit Beispieldaten: was du änderst, wird nicht gespeichert. In der echten App lassen sich an dieser Stelle Spalten und Einträge als Datei sichern und wieder einlesen.'));
+  }
+  if (z.einlesen) {
+    const neu = z.einlesen;
+    return h('section', { class: 'abschnitt' },
+      h('h2', {}, 'Sicherung einlesen'),
+      h('p', {}, `Die Datei enthält ${mehrzahl(neu.spalten.length, 'Spalte', 'Spalten')} und ${mehrzahl(zaehleTage(neu), 'Tag', 'Tage')} mit Einträgen. Was jetzt auf diesem Gerät steht, wird damit ersetzt.`),
+      h('div', { class: 'knoepfe' },
+        h('button', { type: 'button', class: 'flach', onclick: () => { z.einlesen = null; zeichne(); } }, 'Abbrechen'),
+        h('button', {
+          type: 'button', class: 'haupt',
+          onclick: () => {
+            z.daten = neu;
+            z.einlesen = null;
+            z.meldung = 'Sicherung eingelesen.';
+            z.zurueck = anfangsweite();
+            speichern();
+            zeichne();
+          },
+        }, 'Ersetzen')));
+  }
+  const tage = zaehleTage(z.daten);
+  return h('section', { class: 'abschnitt' },
+    h('h2', {}, 'Sicherung'),
+    h('p', {}, `${tage ? `${mehrzahl(tage, 'Tag', 'Tage')} mit Einträgen. ` : ''}Spalten und Einträge liegen nur auf diesem Gerät. Eine Sicherung ist eine Datei, die du in »Dateien« ablegen und später wieder einlesen kannst – auch auf einem neuen iPhone.`),
+    h('div', { class: 'knoepfe' },
+      h('label', { class: 'flach knopfartig', for: 'sicherung-datei' }, 'Einlesen',
+        h('input', { id: 'sicherung-datei', type: 'file', accept: '.json,application/json', class: 'unsichtbar', onchange: liesSicherung })),
+      h('button', { type: 'button', class: 'haupt', disabled: !z.daten.spalten.length, onclick: sichern }, 'Sicherung speichern')));
+}
+
+function ansichtMehr() {
+  const zurueck = () => {
+    z.ansicht = 'tabelle';
+    z.meldung = null;
+    z.einlesen = null;
+    zeichne();
+    zeigeHeute(false);
+  };
+  return h('main', { class: 'rahmen seite' },
+    h('header', { class: 'kopf' },
+      knopf('links', 'Zurück zur Tabelle', { onclick: zurueck }),
+      h('h1', {}, 'Strichliste')),
+    z.meldung && h('p', { class: 'hinweis', role: 'status' }, z.meldung),
+    abschnittSpalten(),
+    abschnittSicherung(),
+    h('section', { class: 'abschnitt' },
+      h('h2', {}, 'Bedienung'),
+      h('dl', { class: 'hilfe' },
+        ['auswahl', 'janein', 'zaehler'].map((a) => [h('dt', {}, ART[a].name), h('dd', {}, ART[a].sagt)]),
+        h('dt', {}, 'Andere Tage'),
+        h('dd', {}, 'Nach oben geht es in die Vergangenheit, nach unten in die Zukunft. Jede Zeile lässt sich ausfüllen, auch im Voraus.'))));
+}
+
+// ---------------------------------------------------------------- Rahmen
+
+function zeichne() {
+  const heute = heuteKey();
+  z.gezeichnetAm = heute;
+  let inhalt;
+  if (z.formular) inhalt = ansichtFormular();
+  else if (z.ansicht === 'mehr') inhalt = ansichtMehr();
+  else inhalt = ansichtTabelle(heute);
+  wurzel.replaceChildren(inhalt);
+  if (z.ansicht === 'tabelle') merkeMonat();
+  // Den Namen nur beim Öffnen des Formulars anspringen. Bei jedem
+  // Neuzeichnen spränge sonst mitten im Ausfüllen die Tastatur wieder auf.
+  wurzel.querySelector('[data-fokus]')?.focus();
+  if (z.formular) z.formular.fokus = false;
+}
+
+// Höchstens einmal je Bild: das Rollen feuert weit öfter, als gezeichnet wird.
+let wartet = false;
+window.addEventListener('scroll', () => {
+  if (wartet || z.ansicht !== 'tabelle') return;
+  wartet = true;
+  requestAnimationFrame(() => { wartet = false; merkeMonat(); });
+}, { passive: true });
+
+// Wer die App abends offen lässt und morgens wieder aufnimmt, soll den neuen
+// Tag in der Mitte sehen. Nur bei Tageswechsel — sonst spränge die Tabelle
+// jedes Mal zurück, wenn man kurz in eine andere App schaut.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || z.ansicht !== 'tabelle' || z.gezeichnetAm === heuteKey()) return;
+  if (document.querySelector('dialog[open]')) return;
+  zeichne();
+  zeigeHeute(false);
+});
+
+// Bittet den Browser, den Speicher nicht von sich aus zu räumen. Mehr als
+// eine Bitte ist es nicht; die Sicherung bleibt der eigentliche Schutz.
+if (!BEISPIEL) navigator.storage?.persist?.().catch(() => {});
+
+zeichne();
+zeigeHeute(false);
