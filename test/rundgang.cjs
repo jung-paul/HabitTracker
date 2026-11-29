@@ -29,11 +29,19 @@ const ADRESSE = `http://localhost:${PORT}/`;
 const JETZT = new Date('2026-11-29T10:00:00+01:00');
 const HEUTE = '#tag-2026-11-29';
 
+// Schlüssel sortiert: zwei Objekte mit gleichem Inhalt sollen gleich sein,
+// egal in welcher Reihenfolge ihre Felder angelegt wurden.
+const kanon = (x) => JSON.stringify(x, (_, w) => (
+  w && typeof w === 'object' && !Array.isArray(w)
+    ? Object.fromEntries(Object.keys(w).sort().map((k) => [k, w[k]]))
+    : w
+));
+
 let fehler = 0;
 function soll(name, ist, erwartet) {
-  if (JSON.stringify(ist) === JSON.stringify(erwartet)) return;
+  if (kanon(ist) === kanon(erwartet)) return;
   fehler += 1;
-  console.error(`✗ ${name}\n    ist:  ${JSON.stringify(ist)}\n    soll: ${JSON.stringify(erwartet)}`);
+  console.error(`✗ ${name}\n    ist:  ${kanon(ist)}\n    soll: ${kanon(erwartet)}`);
 }
 
 // Liest so lange nach, bis der Wert stimmt — für alles, was erst nach einem
@@ -42,7 +50,7 @@ async function warte(name, lies, erwartet) {
   let ist;
   for (let i = 0; i < 30; i += 1) {
     ist = await lies();
-    if (JSON.stringify(ist) === JSON.stringify(erwartet)) break;
+    if (kanon(ist) === kanon(erwartet)) break;
     await new Promise((r) => setTimeout(r, 100));
   }
   soll(name, ist, erwartet);
@@ -490,6 +498,127 @@ async function rundgang(browser) {
   soll('Statistik ohne Spalten: ein Hinweis statt leerer Abschnitte',
     [await seite.locator('.abschnitt').count(), await seite.locator('.einstieg').innerText()],
     [0, 'Hier steht die Auswertung, sobald es Spalten gibt. Lege sie in den Einstellungen an.']);
+  await kontext.close();
+
+  // ---- Eine vorhandene Liste einlesen
+  // Die Form einer kopierten Tabelle: Kopfzeile mit namenloser Spalte für den
+  // Wochentag, Tabulatoren, die letzte Zelle fehlt, wo sie leer ist.
+  const kopiert = [
+    'Wann?\t\tWo?\tSport?\tLesen?\tKaffee',
+    '01.01.26\tDonnerstag\tMainz\tNein\tNein\t',
+    '02.01.26\tFreitag\tMainz\tLaufen + Gym\tNein\t',
+    '03.01.26\tSamstag\tKöln\tNein\tJa\tX',
+    '04.01.26\tSonntag\tKöln\tlaufen\tNein',
+    '05.01.26\tMontag\tMainz\tGym\tvielleicht\tXX',
+  ].join('\n');
+  const eigeneSpalten = [
+    { id: 's1', titel: 'Ort', art: 'auswahl', vorschlaege: [] },
+    { id: 's2', titel: 'Sport', art: 'auswahl', vorschlaege: ['Laufen', 'Gym'], farbig: true, rot: ['nein'] },
+    { id: 's3', titel: 'Lesen', art: 'janein', gut: 'ja' },
+    { id: 's4', titel: 'Kaffee', art: 'zaehler' },
+    { id: 's5', titel: 'Obst', art: 'zaehler' },
+  ];
+  ({ kontext, seite } = await oeffne());
+  await seite.goto(ADRESSE);
+  // Die Spalten gleich in den Speicher legen; angelegt wurden sie oben schon von Hand.
+  await seite.evaluate((spalten) => localStorage.setItem('strichliste.v1', JSON.stringify({
+    version: 1, spalten, tage: { '2026-01-01': { s1: 'Mainz', s3: true }, '2026-11-28': { s1: 'Bonn' } },
+  })), eigeneSpalten);
+  await seite.reload();
+  await seite.waitForSelector(HEUTE);
+  const gespeichert = () => seite.evaluate(() => JSON.parse(localStorage.getItem('strichliste.v1')).tage);
+  const ziele = () => seite.locator('.zuordnung select').evaluateAll((s) => s.map((x) => x.value));
+  const uebersicht = async () => (await seite.locator('.abschnitt .legende li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
+
+  await knopf(seite, 'Einstellungen').click();
+  await knopf(seite, 'Liste einlesen').click();
+  soll('Einlesen: ohne Reiterleiste, nur weiter oder zurück', await seite.locator('.reiter').count(), 0);
+  await seite.fill('#l-text', 'Das ist\tkeine Tabelle\nmit Datum');
+  await knopf(seite, 'Weiter').click();
+  soll('Text ohne Datum wird abgewiesen', await seite.locator('.fehler').innerText(),
+    'Ich finde keine Spalte mit einem Datum. Erkannt werden 01.01.26, 01.01.2026 und 2026-01-01.');
+  await seite.fill('#l-text', kopiert);
+  await bild(seite, '19-liste-einfuegen');
+  await knopf(seite, 'Weiter').click();
+  soll('Zuordnung: gelesene Zeilen genannt', await seite.locator('.einstieg').innerText(),
+    '5 Zeilen gelesen. Prüfe, welche Spalte der Liste in welche Spalte der App gehört.');
+  soll('Zuordnung vorgeschlagen: Datum, Wochentag bleibt draußen, der Rest findet seine Spalte',
+    await ziele(seite), ['datum', '', 's1', 's2', 's3', 's4']);
+  soll('Zuordnung zeigt Proben aus jeder Spalte',
+    await seite.locator('.zuordnung .unterzeile').allInnerTexts(),
+    ['01.01.26 · 02.01.26 · 03.01.26', 'Donnerstag · Freitag · Samstag', 'Mainz · Köln', 'Nein · Laufen + Gym · laufen', 'Nein · Ja · vielleicht', 'X · XX']);
+  soll('Vorschau: Tage und Zeitraum', await seite.locator('.abschnitt p').first().innerText(), '5 Tage vom 1.1.2026 bis 5.1.2026.');
+  soll('Vorschau: Einträge je Spalte', await uebersicht(), ['Ort 5', 'Sport 5', 'Lesen 4', 'Kaffee 2']);
+  soll('Vorschau nennt, was nicht verstanden wurde',
+    [await seite.locator('.unklar p').first().innerText(), await seite.locator('.unklar li').allInnerTexts()],
+    ['1 Wert nicht verstanden – er bleibt leer:', ['Zeile 6, Lesen?: »vielleicht«']]);
+  soll('Vorschau: was schon genauso dasteht, was anders',
+    [await seite.getByText('schon genauso').innerText(), await seite.locator('.abschnitt .feld > span').innerText()],
+    ['1 Eintrag steht schon genauso in der App.', '1 Eintrag steht in der App schon anders']);
+  soll('Vorgabe: was in der App steht, bleibt', await knopf(seite, '14 Einträge übernehmen').count(), 1);
+  await bild(seite, '20-liste-zuordnen');
+  await seite.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await bild(seite, '21-liste-vorschau');
+  soll('Zuordnen passt in die Breite', await passtInDieBreite(seite), true);
+
+  // Zuordnung ändern: die Vorschau rechnet mit
+  await seite.selectOption('#l-ziel-3', '');
+  soll('Spalte abgewählt: sie fällt aus der Vorschau', await uebersicht(), ['Ort 5', 'Lesen 4', 'Kaffee 2']);
+  await seite.selectOption('#l-ziel-2', 's2');
+  soll('Eine Spalte der App wird nur einmal vergeben', await ziele(seite), ['datum', '', 's2', '', 's3', 's4']);
+  await seite.selectOption('#l-ziel-2', 's1');
+  await seite.selectOption('#l-ziel-3', 's2');
+  await seite.selectOption('#l-ziel-0', '');
+  soll('Ohne Datum geht es nicht weiter',
+    [await seite.locator('.abschnitt .fehler').innerText(), await knopf(seite, 'Nichts zu übernehmen').isDisabled()],
+    ['Wähle die Spalte, in der das Datum steht.', true]);
+  await seite.selectOption('#l-ziel-0', 'datum');
+  await knopf(seite, 'Liste nehmen').click();
+  await knopf(seite, '15 Einträge übernehmen').click();
+  soll('Eingelesen: Meldung, zurück in den Einstellungen',
+    [await seite.locator('.hinweis').innerText(), await seite.locator('h1').innerText()], ['15 Einträge eingelesen.', 'Einstellungen']);
+  soll('Im Speicher: gedeutet, angeglichen, die Liste hat Vorrang bekommen', await gespeichert(), {
+    '2026-01-01': { s1: 'Mainz', s3: false, s2: 'nein' },
+    '2026-01-02': { s1: 'Mainz', s2: 'Laufen + Gym', s3: false },
+    '2026-01-03': { s1: 'Köln', s2: 'nein', s3: true, s4: 1 },
+    '2026-01-04': { s1: 'Köln', s2: 'Laufen', s3: false },
+    '2026-01-05': { s1: 'Mainz', s2: 'Gym', s4: 2 },
+    '2026-11-28': { s1: 'Bonn' },
+  });
+  await knopf(seite, 'Statistik').click();
+  await knopf(seite, 'Alles').click();
+  soll('Die Statistik reicht jetzt bis zum ersten eingelesenen Tag',
+    (await seite.locator('.seite > .leise').innerText()).startsWith('1.1.2026 bis heute'), true);
+  soll('Eingelesener Zähler in der Statistik: X und XX sind zusammen 3', await block('Kaffee').locator('.kacheln dd').first().innerText(), '3');
+  await knopf(seite, 'Einstellungen').click();
+  await knopf(seite, 'Letztes Einlesen zurücknehmen').click();
+  soll('Zurückgenommen: der Stand von vorher',
+    [await gespeichert(), await seite.locator('.hinweis').innerText(), await knopf(seite, 'Letztes Einlesen zurücknehmen').count()],
+    [{ '2026-01-01': { s1: 'Mainz', s3: true }, '2026-11-28': { s1: 'Bonn' } }, 'Das Einlesen ist zurückgenommen.', 0]);
+
+  // Aus einer Datei, wie Excel sie als »CSV« speichert: Semikolon und die
+  // alte Windows-Kodierung — der Umlaut darf nicht kaputtgehen.
+  const csvDatei = path.join(BILDER, 'liste.csv');
+  fs.writeFileSync(csvDatei, Buffer.from('Wann;Wo;Kaffee\r\n01.02.2026;Köln;2\r\n02.02.2026;München;\r\n', 'latin1'));
+  await knopf(seite, 'Liste einlesen').click();
+  await seite.setInputFiles('#l-datei', csvDatei);
+  await seite.waitForSelector('.zuordnung');
+  // »Wo« bleibt offen: zwei Auswahl-Spalten sind frei (Ort und Sport), da
+  // wird nicht geraten — die Zuordnung trifft, wer die Liste kennt.
+  soll('Datei: gleich zur Zuordnung, Umlaute heil, Mehrdeutiges bleibt offen',
+    [await ziele(seite), await seite.locator('.zuordnung .unterzeile').nth(1).innerText()], [['datum', '', 's4'], 'Köln · München']);
+  await seite.selectOption('#l-ziel-1', 's1');
+  await knopf(seite, '3 Einträge übernehmen').click();
+  soll('Datei eingelesen', (await gespeichert())['2026-02-02'], { s1: 'München' });
+  fs.rmSync(csvDatei);
+  await kontext.close();
+
+  // Ohne Spalten gibt es nichts, wohin eingelesen werden könnte.
+  ({ kontext, seite } = await oeffne());
+  await seite.goto(ADRESSE);
+  await seite.waitForSelector('.einstieg');
+  await knopf(seite, 'Einstellungen').click();
+  soll('Ohne Spalten kein Einlesen', await knopf(seite, 'Liste einlesen').isDisabled(), true);
   await kontext.close();
 
   // ---- Aktualisieren: eine neue Fassung kommt beim zweiten Öffnen — und nur ganz

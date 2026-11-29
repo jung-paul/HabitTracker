@@ -48,6 +48,26 @@ Abschnitt, in der Form, die zu ihrer Art passt:
 Eine Serie reißt an einem Tag ohne Eintrag – was nicht dasteht, ist nicht
 belegt. Der heutige Tag unterbricht sie nicht, solange er noch leer ist.
 
+**Eine vorhandene Liste einlesen** (Einstellungen → Vorhandene Liste): für
+alle, die schon eine Tabelle in Excel, Numbers oder Google Sheets führen.
+Entweder die Tabelle dort kopieren und einfügen oder, bei Jahren an Zeilen,
+als CSV-Datei wählen. Dann ordnet man die Spalten der Liste denen der App zu;
+die App schlägt die Zuordnung vor und zeigt vor dem Übernehmen, was sie
+verstanden hat.
+
+| In der Liste | Wird zu |
+|---|---|
+| `01.01.26`, `01.01.2026`, `2026-01-01` | dem Tag |
+| `Ja`, `Nein`, `x`, `1`, `0` in einer Ja/Nein-Spalte | ja oder nein |
+| `X` in einem Zähler | 1 – `XX` ist 2, eine Zahl ist sie selbst; `Nein` oder `0` bleibt leer |
+| Text in einer Auswahl | dem Eintrag, in der Schreibweise, die die App schon kennt |
+| eine Spalte mit Wochentagen | nichts – der Wochentag ergibt sich aus dem Datum |
+
+Was sich nicht deuten lässt, wird mit Zeile und Wert genannt und bleibt leer.
+Was in der App schon anders steht, bleibt stehen, außer man wählt „Liste
+nehmen". Das letzte Einlesen lässt sich zurücknehmen, solange die App offen
+ist. Eine `.xlsx`-Datei selbst lässt sich nicht lesen.
+
 Keine Abhängigkeiten, kein Build-Schritt: was im Repository liegt, ist die App.
 
 ## Warum die Spalten nicht im Code stehen
@@ -120,8 +140,8 @@ ein paar Sekunden offen lassen, schließen, wieder öffnen.
 
 | Datei | Wofür |
 |---|---|
-| `logik.js` | **Rechnen.** Was in eine Zelle darf, Vorschläge, Farben, Spalten anlegen und ändern, die Zahlen der Statistik, Sicherung prüfen. Reine Funktionen, geprüft in `test/logik.mjs` |
-| `app.js` | **Zeigen.** Die Tabelle, die Auswahl-Dialoge, die Statistik, die Einstellungen |
+| `logik.js` | **Rechnen.** Was in eine Zelle darf, Vorschläge, Farben, Spalten anlegen und ändern, die Zahlen der Statistik, eine fremde Liste lesen und deuten, Sicherung prüfen. Reine Funktionen, geprüft in `test/logik.mjs` |
+| `app.js` | **Zeigen.** Die Tabelle, die Auswahl-Dialoge, die Statistik, die Einstellungen samt Einlesen |
 | `stil.css` | Aussehen. Alle Farben und Maße als Tokens oben, hell und dunkel |
 | `index.html` | Der Rahmen und was Safari für „Zum Home-Bildschirm" braucht |
 | `sw.js` | Service Worker: hält die Dateien der App für den Start ohne Netz |

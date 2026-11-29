@@ -9,6 +9,7 @@ import {
   vorschlaege, angleichen, farbeVon, saeubereSpalte, neueSpaltenId, speichereSpalte,
   entferneSpalte, verschiebeSpalte, leereDaten, ersterTag, zaehleTage,
   pruefeDaten, ZEITRAEUME, zeitraum, wertet, auswertung, serien, verlauf,
+  liesDatum, leseTabelle, deuteWert, rateZuordnung, planeEinlesen, fuehreEinlesenAus,
 } from '../logik.js';
 import { beispielDaten } from '../beispiel.js';
 
@@ -315,6 +316,100 @@ pruefe('Verlauf über Jahre: Kalenderjahre', [jahresweise.schritt, jahresweise.s
   ['jahr', [['2023', 0], ['2024', 0], ['2025', 0], ['2026', 6]]]);
 pruefe('Verlauf: die Stücke ergeben zusammen die Summe der Auswertung',
   monatsweise.stuecke.reduce((n, x) => n + x.summe, 0), auswertung(woche, TEE, '2026-09-15', heute).summe);
+
+// ---- Liste einlesen
+pruefe('Datum TT.MM.JJ', liesDatum('01.01.26'), '2026-01-01');
+pruefe('Datum TT.MM.JJJJ', liesDatum('24.12.2019'), '2019-12-24');
+pruefe('Datum ohne führende Nullen', liesDatum('3.4.25'), '2025-04-03');
+pruefe('Datum JJJJ-MM-TT', liesDatum('2024-02-29'), '2024-02-29');
+pruefe('Datum mit Leerraum drumherum', liesDatum('  05.01.26 '), '2026-01-05');
+pruefe('Kein Datum: Wochentag, Unsinn, unmöglicher Tag, ohne Jahr',
+  ['Donnerstag', 'Wann?', '31.02.26', '29.11.', '', null].map(liesDatum), [null, null, null, null, null, null]);
+
+// Die Form einer kopierten Tabelle: Kopfzeile mit einer namenlosen Spalte
+// für den Wochentag, Tabulatoren, die letzte Zelle fehlt, wenn sie leer ist.
+const kopiert = [
+  'Wann?\t\tWo?\tSport?\tLesen?\tKaffee',
+  '01.01.26\tDonnerstag\tMainz\tNein\tNein\t',
+  '02.01.26\tFreitag\tMainz\tLaufen + Gym\tNein\t',
+  '03.01.26\tSamstag\tKöln\tNein\tJa\tX',
+  '04.01.26\tSonntag\tKöln\tlaufen\tNein',
+  '',
+  '05.01.26\tMontag\tMainz\tGym\tvielleicht\tXX',
+].join('\r\n');
+const tab = leseTabelle(kopiert);
+pruefe('Tabelle: Spaltennamen aus der Kopfzeile, namenlose bekommen eine Nummer',
+  tab.spalten.map((x) => x.name), ['Wann?', 'Spalte 2', 'Wo?', 'Sport?', 'Lesen?', 'Kaffee']);
+pruefe('Tabelle: Kopfzeile erkannt, Datum in der ersten Spalte', [tab.kopf, tab.datum], [true, 0]);
+pruefe('Tabelle: fünf Zeilen, Leerzeile übergangen, alle gleich lang', tab.zeilen.map((z) => z.length), [6, 6, 6, 6, 6]);
+pruefe('Tabelle: fehlende Zelle am Ende ist leer', tab.zeilen[3][5], '');
+pruefe('Tabelle: Proben sind die ersten drei verschiedenen Werte', tab.spalten[3].proben, ['Nein', 'Laufen + Gym', 'laufen']);
+const ohneKopf = leseTabelle('01.01.26\tMainz\n02.01.26\tKöln');
+pruefe('Tabelle ohne Kopfzeile', [ohneKopf.kopf, ohneKopf.spalten[1].name, ohneKopf.zeilen.length], [false, 'Spalte 2', 2]);
+const csv = leseTabelle('Datum;Ort;Notiz\n01.01.26;Mainz;"erst Büro; dann ""frei"""\n02.01.26;Köln;');
+pruefe('CSV mit Semikolon, Anführungszeichen schützen das Trennzeichen',
+  csv.zeilen, [['01.01.26', 'Mainz', 'erst Büro; dann "frei"'], ['02.01.26', 'Köln', '']]);
+pruefe('CSV mit Komma', leseTabelle('Datum,Ort\n2026-01-01,Mainz').zeilen, [['2026-01-01', 'Mainz']]);
+pruefe('Leerer Text', leseTabelle('  \n '), { spalten: [], zeilen: [], datum: -1, kopf: false });
+pruefe('Text ohne ein Datum: keine Datumsspalte', leseTabelle('a\tb\nc\td').datum, -1);
+
+pruefe('Ja/Nein deuten: ja, Nein, X, 0', ['ja', 'Nein', 'X', '0', ' JA '].map((t) => deuteWert('janein', t)), [true, false, true, false, true]);
+pruefe('Ja/Nein: leer ist leer, Unverständliches ist null', [deuteWert('janein', ''), deuteWert('janein', 'vielleicht')], [undefined, null]);
+pruefe('Zähler deuten: X ist 1, XX ist 2, Zahl ist Zahl', ['X', 'xx', '3', 'ja'].map((t) => deuteWert('zaehler', t)), [1, 2, 3, 1]);
+pruefe('Zähler: nein, 0 und Strich sind leer', ['Nein', '0', '-', ''].map((t) => deuteWert('zaehler', t)), [undefined, undefined, undefined, undefined]);
+pruefe('Zähler: Unverständliches ist null', ['oft', '1,5', '?'].map((t) => deuteWert('zaehler', t)), [null, null, null]);
+pruefe('Auswahl deuten: der Text, gestutzt', [deuteWert('auswahl', ' Laufen + Gym '), deuteWert('auswahl', '')], ['Laufen + Gym', undefined]);
+
+const OBST = { id: 'obst', titel: 'Obst', art: 'zaehler' };
+const ziel = { version: 1, spalten: [ORT, { ...SPORT, farbig: true, rot: ['nein'] }, LESEN, KAFFEE, OBST], tage: {} };
+const zu = rateZuordnung(ziel, tab);
+pruefe('Zuordnung: Datum erkannt, Wochentag bleibt draußen, Namen finden zusammen, »Wo?« über die Art',
+  zu, ['datum', null, 'ort', 'sport', 'lesen', 'kaffee']);
+pruefe('Zuordnung: der kürzere Name darf der Anfang des längeren sein',
+  rateZuordnung({ ...ziel, spalten: [{ ...LESEN, titel: 'Les.' }] }, tab)[4], 'lesen');
+pruefe('Zuordnung: zwei freie Auswahl-Spalten – dann wird nicht geraten',
+  rateZuordnung({ ...ziel, spalten: [ORT, { ...ORT, id: 'ort2', titel: 'Stadt' }] }, tab)[2], null);
+pruefe('Zuordnung: jede Spalte der App höchstens einmal',
+  new Set(zu.filter((x) => x && x !== 'datum')).size, 4);
+
+const plan = planeEinlesen(ziel, tab, zu, heute);
+pruefe('Plan: gedeutete Einträge, Schreibweisen angeglichen', plan.tage, {
+  '2026-01-01': { ort: 'Mainz', sport: 'nein', lesen: false },
+  '2026-01-02': { ort: 'Mainz', sport: 'Laufen + Gym', lesen: false },
+  '2026-01-03': { ort: 'Köln', sport: 'nein', lesen: true, kaffee: 1 },
+  // »laufen« klein geschrieben: gleicht sich an den festen Vorschlag »Laufen« an
+  '2026-01-04': { ort: 'Köln', sport: 'Laufen', lesen: false },
+  '2026-01-05': { ort: 'Mainz', sport: 'Gym', kaffee: 2 },
+});
+pruefe('Plan: Zeilen, Zeitraum, Einträge je Spalte',
+  [plan.zeilen, plan.von, plan.bis, plan.je], [5, '2026-01-01', '2026-01-05', { ort: 5, sport: 5, lesen: 4, kaffee: 2 }]);
+pruefe('Plan meldet, was er nicht versteht – mit der Zeile wie in der Tabelle', plan.unklar, [{ zeile: 6, spalte: 'Lesen?', text: 'vielleicht' }]);
+pruefe('Plan: alles neu, nichts steht schon da', [plan.neu, plan.gleich, plan.anders], [16, 0, 0]);
+pruefe('Plan ohne Datumsspalte ist leer', planeEinlesen(ziel, tab, zu.map((x) => (x === 'datum' ? null : x)), heute).zeilen, 0);
+const lueckig = planeEinlesen(ziel, leseTabelle('Wann\tOrt\n01.01.26\tMainz\nirgendwann\tKöln\n01.01.26\tBonn'), ['datum', 'ort'], heute);
+pruefe('Plan zählt Zeilen ohne Datum und doppelte Tage', [lueckig.ohneDatum, lueckig.doppelt, lueckig.zeilen], [1, 1, 2]);
+pruefe('Plan: bei doppeltem Tag gilt die spätere Zeile', lueckig.tage, { '2026-01-01': { ort: 'Bonn' } });
+
+const schonDa = { ...ziel, tage: { '2026-01-01': { ort: 'Mainz', lesen: true }, '2026-01-09': { ort: 'Bonn' } } };
+const plan2 = planeEinlesen(schonDa, tab, zu, heute);
+pruefe('Plan gegen Vorhandenes: neu, gleich, anders', [plan2.neu, plan2.gleich, plan2.anders], [14, 1, 1]);
+const behalten = fuehreEinlesenAus(schonDa, plan2);
+pruefe('Einlesen behält, was schon anders dasteht', behalten.tage['2026-01-01'], { ort: 'Mainz', lesen: true, sport: 'nein' });
+pruefe('Einlesen lässt andere Tage in Ruhe', behalten.tage['2026-01-09'], { ort: 'Bonn' });
+pruefe('Einlesen mit Überschreiben nimmt die Liste', fuehreEinlesenAus(schonDa, plan2, true).tage['2026-01-01'], { ort: 'Mainz', lesen: false, sport: 'nein' });
+pruefe('Einlesen lässt die alte Struktur stehen', schonDa.tage['2026-01-01'], { ort: 'Mainz', lesen: true });
+pruefe('Eingelesenes übersteht die eigene Prüfung', pruefeDaten(behalten), behalten);
+pruefe('Eingelesenes färbt sich nach der Spalte: das angeglichene »nein« ist rot',
+  farbeVon(spalte(behalten, 'sport'), feld(behalten, '2026-01-01', 'sport')), 'rot');
+
+// Jahre auf einmal: 2000 Zeilen dürfen nicht spürbar dauern.
+const viele = ['Wann\tOrt\tKaffee', ...tageReihe('2021-01-01', '2026-06-23').map((t) => `${t.slice(8)}.${t.slice(5, 7)}.${t.slice(2, 4)}\tMainz\tX`)].join('\n');
+const start = Date.now();
+const gross = planeEinlesen(ziel, leseTabelle(viele), ['datum', 'ort', 'kaffee'], heute);
+const fertig = fuehreEinlesenAus(ziel, gross);
+pruefe('Fünfeinhalb Jahre: jede Zeile ein Tag', [gross.zeilen, zaehleTage(fertig), gross.von, gross.bis], [2000, 2000, '2021-01-01', '2026-06-23']);
+pruefe('… in unter einer Sekunde', Date.now() - start < 1000, true);
+pruefe('… und die Statistik rechnet darüber in Jahren', verlauf(fertig, KAFFEE, '2021-01-01', heute).schritt, 'jahr');
 
 // ---- Ganzes
 pruefe('ersterTag ohne Einträge', ersterTag(leer()), null);

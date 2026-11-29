@@ -396,6 +396,241 @@ export function verlauf(daten, s, von, bis) {
   return { schritt, stuecke };
 }
 
+// ---------------------------------------------------------------- Liste einlesen
+//
+// Wer schon eine Tabelle führt (Excel, Numbers, Google Sheets), kopiert sie
+// dort und fügt sie in der App als Text ein. Hier wird der Text zerlegt, den
+// Spalten der App zugeordnet und Zelle für Zelle gedeutet. Alles in drei
+// getrennten Schritten — lesen, planen, ausführen —, damit die App vor dem
+// Übernehmen zeigen kann, was sie verstanden hat und was nicht.
+
+// TT.MM.JJ, TT.MM.JJJJ oder JJJJ-MM-TT. Zweistellige Jahre gelten als 20xx:
+// eine Liste über Gewohnheiten reicht nicht ins vorige Jahrhundert zurück.
+export function liesDatum(text) {
+  const t = String(text ?? '').trim();
+  const zwei = (x) => String(x).padStart(2, '0');
+  let m = /^(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})$/.exec(t);
+  let tag = null;
+  if (m) tag = `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${zwei(m[2])}-${zwei(m[1])}`;
+  m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t);
+  if (m) tag = `${m[1]}-${zwei(m[2])}-${zwei(m[3])}`;
+  return tag && istTag(tag) ? tag : null;
+}
+
+// Zerlegt eingefügten Text in Zeilen und Zellen und findet, was sich ohne
+// Rückfrage finden lässt: das Trennzeichen, die Spalte mit dem Datum, die
+// Kopfzeile.
+//   spalten — je Spalte ihr Name (aus der Kopfzeile, sonst »Spalte 3«) und
+//             bis zu drei verschiedene Werte als Probe
+//   zeilen  — die Zeilen ohne Kopfzeile, alle gleich lang
+//   datum   — Nummer der Spalte mit den meisten lesbaren Daten, sonst -1
+//   kopf    — ob die erste Zeile eine Kopfzeile war
+export function leseTabelle(text) {
+  const roh = String(text ?? '').replace(/\r\n?/g, '\n');
+  // Aus einer Tabellenkalkulation kopiert kommt Text mit Tabulatoren. Fehlen
+  // sie, ist es eine CSV-Datei: in Deutschland mit Semikolon, sonst mit Komma.
+  const trenner = roh.includes('\t') ? '\t' : roh.split(';').length > roh.split(',').length ? ';' : ',';
+
+  const alle = [];
+  let zeile = [];
+  let zelle = '';
+  let inAnfuehrung = false;
+  for (let i = 0; i < roh.length; i += 1) {
+    const c = roh[i];
+    if (inAnfuehrung) {
+      // In Anführungszeichen darf alles stehen, auch das Trennzeichen und
+      // ein Zeilenumbruch; ein doppeltes Anführungszeichen meint eines.
+      if (c !== '"') zelle += c;
+      else if (roh[i + 1] === '"') { zelle += '"'; i += 1; } else inAnfuehrung = false;
+    } else if (c === '"' && zelle === '') inAnfuehrung = true;
+    else if (c === trenner) { zeile.push(zelle); zelle = ''; }
+    else if (c === '\n') { zeile.push(zelle); alle.push(zeile); zeile = []; zelle = ''; }
+    else zelle += c;
+  }
+  zeile.push(zelle);
+  alle.push(zeile);
+
+  const gefuellt = alle
+    .map((z) => z.map((x) => x.replace(/\s+/g, ' ').trim()))
+    .filter((z) => z.some((x) => x !== ''));
+  const breite = Math.max(0, ...gefuellt.map((z) => z.length));
+  // Fehlende Zellen am Zeilenende auffüllen: beim Kopieren fallen leere
+  // Zellen hinten weg.
+  for (const z of gefuellt) while (z.length < breite) z.push('');
+
+  let datum = -1;
+  let meiste = 0;
+  for (let s = 0; s < breite; s += 1) {
+    const n = gefuellt.filter((z) => liesDatum(z[s])).length;
+    if (n > meiste) { meiste = n; datum = s; }
+  }
+  // Kopfzeile ist die erste Zeile, wenn dort, wo sonst das Datum steht,
+  // keines steht (»Wann?« statt »01.01.26«).
+  const kopf = gefuellt.length > 0 && datum >= 0 && !liesDatum(gefuellt[0][datum]);
+  const zeilen = kopf ? gefuellt.slice(1) : gefuellt;
+  const spalten = [];
+  for (let s = 0; s < breite; s += 1) {
+    const proben = [];
+    for (const z of zeilen) {
+      if (z[s] !== '' && !proben.includes(z[s])) proben.push(z[s]);
+      if (proben.length === 3) break;
+    }
+    spalten.push({ name: (kopf && gefuellt[0][s]) || `Spalte ${s + 1}`, proben });
+  }
+  return { spalten, zeilen, datum, kopf };
+}
+
+const JA = ['ja', 'j', 'x', '✓', '✔', '1', 'true', 'yes', 'y', 'wahr'];
+const NEIN = ['nein', 'n', '0', 'false', 'no', '-', '–', 'falsch'];
+const WOCHENTAGE = ['montag', 'dienstag', 'mittwoch', 'donnerstag', 'freitag', 'samstag', 'sonnabend', 'sonntag',
+  'mo', 'di', 'mi', 'do', 'fr', 'sa', 'so'];
+
+// Deutet den Text einer Zelle für eine Spaltenart. Drei Ausgänge:
+//   ein Wert — verstanden; undefined — die Zelle ist leer;
+//   null — da steht etwas, das sich nicht deuten lässt.
+// Der Unterschied zwischen den letzten beiden ist der Sinn der Sache: was
+// nicht verstanden wurde, soll die App melden statt verschlucken.
+export function deuteWert(art, text) {
+  const t = String(text ?? '').trim();
+  if (t === '') return undefined;
+  const k = klein(t);
+  if (art === 'auswahl') return saeubere('auswahl', t);
+  if (art === 'janein') {
+    if (JA.includes(k)) return true;
+    return NEIN.includes(k) ? false : null;
+  }
+  // Zähler. Ein Kreuz ist ein Strich auf der Strichliste: X zählt 1, XX 2.
+  if (/^x+$/.test(k)) return Math.min(k.length, HOECHSTENS);
+  if (k === '✓' || k === '✔' || k === 'ja' || k === 'j') return 1;
+  // »Nein«, »0« oder ein Strich: nichts gezählt, also leer.
+  if (NEIN.includes(k)) return undefined;
+  const zahl = Number(k.replace(',', '.'));
+  return Number.isInteger(zahl) && zahl >= 1 ? Math.min(zahl, HOECHSTENS) : null;
+}
+
+// Für den Vergleich von Spaltennamen: »Sport?« und »sport«, »Kaffee?« und
+// »Kaff.« sollen zusammenfinden.
+const kern = (name) => klein(name).replace(/[^a-zäöüß0-9]/g, '');
+
+// Welcher Art die Werte einer eingefügten Spalte sind, soweit erkennbar.
+function artDerWerte(werte) {
+  if (!werte.length) return null;
+  if (werte.every((w) => WOCHENTAGE.includes(klein(w).replace(/\.$/, '')))) return 'wochentag';
+  if (werte.every((w) => deuteWert('janein', w) !== null)) return 'janein';
+  if (werte.every((w) => deuteWert('zaehler', w) !== null)) return 'zaehler';
+  return 'auswahl';
+}
+
+// Schlägt vor, welche eingefügte Spalte in welche Spalte der App gehört.
+// Je eingefügter Spalte: 'datum', die Kennung einer Spalte der App oder
+// null (nicht übernehmen). Nur ein Vorschlag — die App zeigt ihn zum
+// Bestätigen und Ändern.
+//
+// Erst nach dem Namen (gleich, oder der eine beginnt mit dem anderen, ab
+// drei Buchstaben). Was dann übrig ist, nach der Art der Werte — aber nur,
+// wenn es eindeutig ist: genau eine Textspalte übrig und genau eine Auswahl
+// frei. Eine Spalte voller Wochentage gehört nirgends hin; der Wochentag
+// ergibt sich aus dem Datum.
+export function rateZuordnung(daten, tabelle) {
+  const zuordnung = tabelle.spalten.map((_, s) => (s === tabelle.datum ? 'datum' : null));
+  const frei = () => daten.spalten.filter((sp) => !zuordnung.includes(sp.id));
+  tabelle.spalten.forEach((quelle, s) => {
+    if (zuordnung[s]) return;
+    const q = kern(quelle.name);
+    const treffer = frei().find((sp) => {
+      const z = kern(sp.titel);
+      return q === z || (Math.min(q.length, z.length) >= 3 && (q.startsWith(z) || z.startsWith(q)));
+    });
+    if (treffer) zuordnung[s] = treffer.id;
+  });
+  const arten = tabelle.spalten.map((_, s) => (zuordnung[s] ? null
+    : artDerWerte(tabelle.zeilen.map((z) => z[s]).filter((w) => w !== ''))));
+  for (const art of ARTEN) {
+    const quellen = arten.map((a, s) => (a === art ? s : -1)).filter((s) => s >= 0);
+    const ziele = frei().filter((sp) => sp.art === art);
+    if (quellen.length === 1 && ziele.length === 1) zuordnung[quellen[0]] = ziele[0].id;
+  }
+  return zuordnung;
+}
+
+// Rechnet aus, was das Einlesen täte, ohne etwas zu ändern.
+//   tage     — die gedeuteten Einträge: { tag: { spaltenId: wert } }
+//   zeilen   — Zeilen mit lesbarem Datum; ohneDatum — Zeilen ohne
+//   doppelt  — Tage, die mehrfach vorkommen (die spätere Zeile gilt)
+//   je       — Einträge je Spalte der App
+//   unklar   — was sich nicht deuten ließ: [{ zeile, spalte, text }]
+//   neu, gleich, anders — wie die Einträge zu dem stehen, was schon in der
+//              App steht: kommt dazu, steht schon genauso da, steht anders da
+//   von, bis — erster und letzter Tag
+export function planeEinlesen(daten, tabelle, zuordnung, heute) {
+  const plan = {
+    tage: {}, zeilen: 0, ohneDatum: 0, doppelt: 0, je: {}, unklar: [],
+    neu: 0, gleich: 0, anders: 0, von: null, bis: null,
+  };
+  const datum = zuordnung.indexOf('datum');
+  const ziele = [];
+  zuordnung.forEach((id, s) => {
+    const sp = id && id !== 'datum' ? spalte(daten, id) : null;
+    if (!sp) return;
+    // Schreibweisen angleichen: an das, was die App schon kennt, und an das,
+    // was weiter oben in der Liste stand. »Nein« und »nein« wären sonst zwei
+    // verschiedene Einträge.
+    ziele.push({ s, sp, bekannt: sp.art === 'auswahl' ? vorschlaege(daten, sp.id, heute) : [] });
+    plan.je[sp.id] = 0;
+  });
+  if (datum < 0) return plan;
+
+  tabelle.zeilen.forEach((zeile, nr) => {
+    const tag = liesDatum(zeile[datum]);
+    if (!tag) { plan.ohneDatum += 1; return; }
+    plan.zeilen += 1;
+    if (plan.tage[tag]) plan.doppelt += 1;
+    const amTag = plan.tage[tag] ?? {};
+    for (const { s, sp, bekannt } of ziele) {
+      let wert = deuteWert(sp.art, zeile[s]);
+      if (wert === null) {
+        // Zeilennummer wie in der Tabellenkalkulation: ab 1, Kopfzeile mitgezählt.
+        plan.unklar.push({ zeile: nr + 1 + (tabelle.kopf ? 1 : 0), spalte: tabelle.spalten[s].name, text: zeile[s] });
+        continue;
+      }
+      if (wert === undefined) continue;
+      if (sp.art === 'auswahl') {
+        wert = angleichen(wert, bekannt);
+        if (!bekannt.includes(wert)) bekannt.push(wert);
+      }
+      amTag[sp.id] = wert;
+    }
+    if (Object.keys(amTag).length) plan.tage[tag] = amTag;
+    if (!plan.von || tag < plan.von) plan.von = tag;
+    if (!plan.bis || tag > plan.bis) plan.bis = tag;
+  });
+
+  for (const [tag, amTag] of Object.entries(plan.tage)) {
+    for (const [id, wert] of Object.entries(amTag)) {
+      plan.je[id] += 1;
+      const da = feld(daten, tag, id);
+      if (da === undefined) plan.neu += 1;
+      else if (da === wert) plan.gleich += 1;
+      else plan.anders += 1;
+    }
+  }
+  return plan;
+}
+
+// Führt einen Plan aus. Wo in der App schon etwas anderes steht, bleibt es
+// stehen — außer mit ueberschreiben. Gibt eine neue Struktur zurück.
+export function fuehreEinlesenAus(daten, plan, ueberschreiben = false) {
+  const tage = { ...daten.tage };
+  for (const [tag, neu] of Object.entries(plan.tage)) {
+    const amTag = { ...tage[tag] };
+    for (const [id, wert] of Object.entries(neu)) {
+      if (amTag[id] === undefined || ueberschreiben) amTag[id] = wert;
+    }
+    tage[tag] = amTag;
+  }
+  return { ...daten, tage };
+}
+
 // ---------------------------------------------------------------- Ganzes
 
 export function leereDaten() {

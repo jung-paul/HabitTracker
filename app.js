@@ -24,6 +24,7 @@ import {
   setzeFeld, naechstesJaNein, vorschlaege, angleichen, farbeVon, neueSpaltenId,
   speichereSpalte, entferneSpalte, verschiebeSpalte, ersterTag, leereDaten,
   pruefeDaten, zaehleTage, zeitraum, wertet, auswertung, serien, verlauf,
+  leseTabelle, rateZuordnung, planeEinlesen, fuehreEinlesenAus,
 } from './logik.js';
 import { beispielDaten } from './beispiel.js';
 
@@ -84,6 +85,8 @@ const z = {
   gezeichnetAm: null,  // an welchem Tag zuletzt gezeichnet wurde
   formular: null,      // die Spalte, die gerade angelegt oder geändert wird
   einlesen: null,      // geprüfte Sicherung, die auf Bestätigung wartet
+  liste: null,         // eine fremde Liste, die gerade eingelesen wird
+  davor: null,         // der Stand vor dem letzten Einlesen, zum Zurücknehmen
   meldung: null,
 };
 
@@ -323,6 +326,7 @@ function waehleZahl(s, tag) {
 function geheZu(ansicht) {
   z.ansicht = ansicht;
   z.formular = null;
+  z.liste = null;
   z.meldung = null;
   z.einlesen = null;
   zeichne();
@@ -648,11 +652,189 @@ function abschnittSicherung() {
       h('button', { type: 'button', class: 'haupt', disabled: !z.daten.spalten.length, onclick: sichern }, 'Sicherung speichern')));
 }
 
+// ---------------------------------------------------------------- Liste einlesen
+//
+// Für alle, die schon eine Tabelle führen: in Excel, Numbers oder Google
+// Sheets kopieren und hier einfügen — oder, bei Jahren an Zeilen, als
+// CSV-Datei wählen. Zwei Schritte: erst der Text, dann die Zuordnung der
+// Spalten mit einer Vorschau dessen, was verstanden wurde. Übernommen wird
+// erst auf Knopfdruck, und es lässt sich zurücknehmen.
+
+function abschnittListe() {
+  const hatSpalten = z.daten.spalten.length > 0;
+  return h('section', { class: 'abschnitt' },
+    h('h2', {}, 'Vorhandene Liste'),
+    h('p', {}, 'Du führst schon eine Tabelle in Excel, Numbers oder Google Sheets? Lies sie hier ein – ihre Einträge kommen zu denen dazu, die schon in der App stehen.'),
+    z.davor && h('button', {
+      type: 'button', class: 'flach linksbuendig',
+      onclick: () => {
+        z.daten = z.davor;
+        z.davor = null;
+        z.meldung = 'Das Einlesen ist zurückgenommen.';
+        z.zurueck = anfangsweite();
+        speichern();
+        zeichne();
+      },
+    }, 'Letztes Einlesen zurücknehmen'),
+    h('button', {
+      type: 'button', class: 'haupt', disabled: !hatSpalten,
+      onclick: () => { z.liste = { text: '', tabelle: null, zuordnung: [], ueberschreiben: false }; z.meldung = null; zeichne(); window.scrollTo(0, 0); },
+    }, 'Liste einlesen'),
+    !hatSpalten && h('p', { class: 'leise' }, 'Lege zuerst die Spalten an, in die eingelesen werden soll.'));
+}
+
+// Liest eine gewählte Datei als Text. Excel speichert »CSV« ohne den Zusatz
+// »UTF-8« in der alten Windows-Kodierung; als UTF-8 gelesen würden daraus
+// kaputte Umlaute. Deshalb erst streng als UTF-8 versuchen und, wenn das
+// nicht aufgeht, als Windows-1252 lesen.
+async function liesTextdatei(datei) {
+  const bytes = await datei.arrayBuffer();
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
+function zerlegeListe() {
+  const l = z.liste;
+  const tabelle = leseTabelle(l.text);
+  if (!tabelle.zeilen.length) {
+    l.fehler = 'Darin finde ich keine Zeilen. Kopiere die Tabelle mit ihrer Kopfzeile und füge sie hier ein.';
+  } else if (tabelle.datum < 0) {
+    l.fehler = 'Ich finde keine Spalte mit einem Datum. Erkannt werden 01.01.26, 01.01.2026 und 2026-01-01.';
+  } else {
+    l.fehler = null;
+    l.tabelle = tabelle;
+    l.zuordnung = rateZuordnung(z.daten, tabelle);
+  }
+  zeichne();
+  window.scrollTo(0, 0);
+}
+
+function ansichtListeText() {
+  const l = z.liste;
+  return h('form', {
+    class: 'rahmen seite', novalidate: true,
+    onsubmit: (e) => { e.preventDefault(); zerlegeListe(); },
+  },
+  h('h1', {}, 'Liste einlesen'),
+  h('p', { class: 'einstieg' }, 'Kopiere die Tabelle mitsamt ihrer Kopfzeile und füge sie unten ein. Es braucht eine Spalte mit dem Datum; die übrigen ordnest du im nächsten Schritt zu.'),
+  h('label', { class: 'feld', for: 'l-text' },
+    h('span', {}, 'Tabelle'),
+    h('textarea', {
+      id: 'l-text', class: 'einfuegefeld', rows: 8, spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off',
+      placeholder: 'Hier einfügen',
+      // Nur mitschreiben, nicht neu zeichnen — wie in den anderen Formularen.
+      oninput: (e) => {
+        l.text = e.target.value;
+        if (l.fehler) { l.fehler = null; wurzel.querySelector('.fehler')?.remove(); }
+      },
+    }, l.text)),
+  h('div', { class: 'feld' },
+    h('span', {}, 'Oder aus einer Datei'),
+    // Für Jahre an Zeilen: niemand markiert auf dem iPhone zweitausend Zeilen.
+    h('label', { class: 'flach knopfartig linksbuendig', for: 'l-datei' }, 'CSV-Datei wählen',
+      h('input', {
+        id: 'l-datei', type: 'file', accept: '.csv,.tsv,.txt,text/csv,text/plain', class: 'unsichtbar',
+        onchange: async (e) => {
+          const datei = e.target.files?.[0];
+          if (!datei) return;
+          l.text = await liesTextdatei(datei);
+          zerlegeListe();
+        },
+      })),
+    h('p', { class: 'leise' }, 'In Excel: Speichern unter → CSV. In Numbers: Exportieren → CSV. Eine Excel-Datei selbst (.xlsx) lässt sich nicht lesen.')),
+  l.fehler && h('p', { class: 'fehler', role: 'alert' }, l.fehler),
+  h('div', { class: 'knoepfe' },
+    h('button', { type: 'button', class: 'flach', onclick: () => { z.liste = null; zeichne(); } }, 'Abbrechen'),
+    h('button', { type: 'submit', class: 'haupt' }, 'Weiter')));
+}
+
+function ansichtListeZuordnung() {
+  const l = z.liste;
+  const { tabelle, zuordnung } = l;
+  const plan = planeEinlesen(z.daten, tabelle, zuordnung, heuteKey());
+  const eintraege = plan.neu + plan.gleich + plan.anders;
+  // Was wirklich geschrieben wird: Neues immer, Abweichendes nur mit Überschreiben.
+  const wirksam = plan.neu + (l.ueberschreiben ? plan.anders : 0);
+
+  const waehle = (s, ziel) => {
+    // Jede Spalte der App und das Datum nur einmal: wer sie neu vergibt,
+    // nimmt sie der bisherigen weg.
+    if (ziel) zuordnung.forEach((alt, i) => { if (alt === ziel) zuordnung[i] = null; });
+    zuordnung[s] = ziel || null;
+    zeichne();
+  };
+
+  const zeilen = tabelle.spalten.map((quelle, s) => h('li', { class: 'zuordnung' },
+    h('label', { for: `l-ziel-${s}` },
+      h('span', { class: 'name' }, quelle.name),
+      h('span', { class: 'unterzeile' }, quelle.proben.length ? quelle.proben.join(' · ') : 'leer')),
+    h('select', { id: `l-ziel-${s}`, onchange: (e) => waehle(s, e.target.value) },
+      h('option', { value: '', selected: !zuordnung[s] }, 'auslassen'),
+      h('option', { value: 'datum', selected: zuordnung[s] === 'datum' }, 'Datum'),
+      z.daten.spalten.map((sp) => h('option', { value: sp.id, selected: zuordnung[s] === sp.id }, `→ ${sp.titel}`)))));
+
+  const zeilenText = [];
+  if (!zuordnung.includes('datum')) {
+    zeilenText.push(h('p', { class: 'fehler', role: 'alert' }, 'Wähle die Spalte, in der das Datum steht.'));
+  } else if (!eintraege) {
+    zeilenText.push(h('p', { class: 'fehler', role: 'alert' }, 'So würde nichts übernommen. Ordne mindestens eine Spalte zu.'));
+  } else {
+    zeilenText.push(h('p', {}, `${mehrzahl(plan.zeilen, 'Tag', 'Tage')} vom ${tagGanz(plan.von)} bis ${tagGanz(plan.bis)}.`));
+    zeilenText.push(h('ul', { class: 'legende' },
+      z.daten.spalten.filter((sp) => plan.je[sp.id] !== undefined)
+        .map((sp) => h('li', {}, `${sp.titel} `, h('b', {}, String(plan.je[sp.id]))))));
+    if (plan.gleich) zeilenText.push(h('p', { class: 'leise' }, `${mehrzahl(plan.gleich, 'Eintrag steht', 'Einträge stehen')} schon genauso in der App.`));
+    if (plan.doppelt) zeilenText.push(h('p', { class: 'leise' }, `${mehrzahl(plan.doppelt, 'Tag kommt', 'Tage kommen')} in der Liste mehrfach vor; es gilt die spätere Zeile.`));
+    if (plan.ohneDatum) zeilenText.push(h('p', { class: 'leise' }, `${mehrzahl(plan.ohneDatum, 'Zeile', 'Zeilen')} ohne lesbares Datum ${plan.ohneDatum === 1 ? 'wird' : 'werden'} übergangen.`));
+  }
+
+  return h('form', {
+    class: 'rahmen seite', novalidate: true,
+    onsubmit: (e) => {
+      e.preventDefault();
+      if (!wirksam) return;
+      z.davor = z.daten;
+      z.daten = fuehreEinlesenAus(z.daten, plan, l.ueberschreiben);
+      z.liste = null;
+      z.meldung = `${mehrzahl(wirksam, 'Eintrag', 'Einträge')} eingelesen.`;
+      z.zurueck = anfangsweite();
+      speichern();
+      zeichne();
+      window.scrollTo(0, 0);
+    },
+  },
+  h('h1', {}, 'Spalten zuordnen'),
+  h('p', { class: 'einstieg' }, `${mehrzahl(tabelle.zeilen.length, 'Zeile', 'Zeilen')} gelesen. Prüfe, welche Spalte der Liste in welche Spalte der App gehört.`),
+  h('ul', { class: 'liste' }, zeilen),
+  h('section', { class: 'abschnitt' },
+    h('h2', {}, 'Das wird übernommen'),
+    zeilenText,
+    plan.unklar.length > 0 && h('div', { class: 'unklar' },
+      h('p', {}, `${mehrzahl(plan.unklar.length, 'Wert', 'Werte')} nicht verstanden – ${plan.unklar.length === 1 ? 'er bleibt' : 'sie bleiben'} leer:`),
+      h('ul', {}, plan.unklar.slice(0, 5).map((u) => h('li', {}, `Zeile ${u.zeile}, ${u.spalte}: »${u.text}«`))),
+      plan.unklar.length > 5 && h('p', { class: 'leise' }, `und ${plan.unklar.length - 5} weitere.`)),
+    plan.anders > 0 && h('div', { class: 'feld' },
+      h('span', {}, `${mehrzahl(plan.anders, 'Eintrag steht', 'Einträge stehen')} in der App schon anders`),
+      h('div', { class: 'wahl zwei' },
+        [[false, 'App behalten'], [true, 'Liste nehmen']].map(([wert, text]) => h('button', {
+          type: 'button', class: l.ueberschreiben === wert ? 'gewaehlt' : '', 'aria-pressed': String(l.ueberschreiben === wert),
+          onclick: () => { l.ueberschreiben = wert; zeichne(); },
+        }, text))))),
+  h('div', { class: 'knoepfe' },
+    h('button', { type: 'button', class: 'flach', onclick: () => { l.tabelle = null; zeichne(); } }, 'Zurück'),
+    h('button', { type: 'submit', class: 'haupt', disabled: !wirksam },
+      wirksam ? `${mehrzahl(wirksam, 'Eintrag', 'Einträge')} übernehmen` : 'Nichts zu übernehmen')));
+}
+
 function ansichtMehr() {
   return h('main', { class: 'rahmen seite' },
     h('h1', {}, 'Einstellungen'),
     z.meldung && h('p', { class: 'hinweis', role: 'status' }, z.meldung),
     abschnittSpalten(),
+    abschnittListe(),
     abschnittSicherung(),
     h('section', { class: 'abschnitt' },
       h('h2', {}, 'Bedienung'),
@@ -850,8 +1032,8 @@ function ansichtStatistik(heute) {
 
 // ---------------------------------------------------------------- Rahmen
 
-// Die Reiterleiste unten. Sie fehlt nur, solange ein Formular offen ist:
-// dort gibt es genau zwei Wege hinaus, Speichern und Abbrechen.
+// Die Reiterleiste unten. Sie fehlt nur, solange ein Formular oder das
+// Einlesen offen ist: dort gibt es genau zwei Wege hinaus, weiter und zurück.
 function reiter() {
   const eintrag = (ansicht, name) => h('button', {
     type: 'button', class: z.ansicht === ansicht ? 'aktiv' : '', 'aria-current': z.ansicht === ansicht ? 'page' : null,
@@ -866,11 +1048,12 @@ function zeichne() {
   z.gezeichnetAm = heute;
   let inhalt;
   if (z.formular) inhalt = ansichtFormular();
+  else if (z.liste) inhalt = z.liste.tabelle ? ansichtListeZuordnung() : ansichtListeText();
   else if (z.ansicht === 'mehr') inhalt = ansichtMehr();
   else if (z.ansicht === 'statistik') inhalt = ansichtStatistik(heute);
   else inhalt = ansichtTabelle(heute);
   // Gefiltert: replaceChildren schriebe ein nacktes false als Text auf die Seite.
-  wurzel.replaceChildren(...[inhalt, !z.formular && reiter()].filter(Boolean));
+  wurzel.replaceChildren(...[inhalt, !z.formular && !z.liste && reiter()].filter(Boolean));
   if (z.ansicht === 'tabelle') merkeMonat();
   // Den Namen nur beim Öffnen des Formulars anspringen. Bei jedem
   // Neuzeichnen spränge sonst mitten im Ausfüllen die Tastatur wieder auf.
