@@ -24,8 +24,10 @@ export function beispielDaten(heute) {
   const wuerfel = zufall(11);
   const spalten = [
     { id: 'ort', titel: 'Ort', art: 'auswahl', vorschlaege: [] },
-    { id: 'sport', titel: 'Sport', art: 'auswahl', vorschlaege: ['Laufen', 'Gym'] },
-    { id: 'lesen', titel: 'Lesen', art: 'janein' },
+    // Zwei Spalten mit Farben, damit das Beispiel sie zeigt: bei Sport ist
+    // jeder Eintrag grün außer »nein«, beim Lesen ist »ja« die gute Antwort.
+    { id: 'sport', titel: 'Sport', art: 'auswahl', vorschlaege: ['Laufen', 'Gym'], farbig: true, rot: ['nein'] },
+    { id: 'lesen', titel: 'Lesen', art: 'janein', gut: 'ja' },
     { id: 'kaffee', titel: 'Kaffee', art: 'zaehler' },
     { id: 'obst', titel: 'Obst', art: 'zaehler' },
   ];
@@ -48,6 +50,8 @@ export function beispielDaten(heute) {
     if ((wt === 2 || wt === 4) && wuerfel() < 0.8) sport = 'Laufen';
     else if ((wt === 1 || wt === 5) && wuerfel() < 0.65 && !aufReise) sport = 'Gym';
     else if (wt === 0 && wuerfel() < 0.35) sport = 'Rad';
+    // An manchen Ruhetagen steht ausdrücklich »nein« da, an anderen nichts.
+    else if (!aufReise && wuerfel() < 0.4) sport = 'nein';
     setze(tag, 'sport', sport);
 
     // Nicht jeder Tag ist ausgefüllt — so sieht eine echte Tabelle aus.

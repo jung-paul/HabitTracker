@@ -8,10 +8,16 @@
 // Zwischenspeicher, und im Hintergrund wird die aktuelle Fassung geholt. Die
 // App öffnet dadurch ohne Wartezeit, auch bei schlechtem Empfang. Der Preis:
 // eine neue Version erscheint erst beim *zweiten* Öffnen nach dem Hochladen.
+//
+// Nachgesehen wird *alles auf einmal oder gar nicht*. Die Dateien gehören
+// zusammen: ein neues app.js, das aus einem alten logik.js etwas einführt,
+// das es dort noch nicht gibt, lädt gar nicht — die App bliebe weiß. Genau
+// das konnte passieren, als noch jede Datei einzeln aufgefrischt wurde und
+// mittendrin das Netz wegbrach.
 
-// Hochzählen, wenn sich die Dateiliste ändert — der alte Speicher wird dann
-// beim Aktivieren gelöscht.
-const SPEICHER = 'strichliste-1';
+// Hochzählen, wenn sich diese Datei ändert: der neue Worker füllt dann einen
+// eigenen Speicher und fasst den nicht an, aus dem der alte gerade ausliefert.
+const SPEICHER = 'strichliste-2';
 
 const DATEIEN = [
   './',
@@ -26,10 +32,40 @@ const DATEIEN = [
   './icon-512.png',
 ];
 
+// So lange nach dem Öffnen wartet das Auffrischen. Bis dahin hat die Seite
+// alle ihre Dateien aus dem bisherigen Stand geholt — sonst könnte mitten im
+// Laden die Hälfte schon aus dem neuen kommen. Drei Sekunden sind reichlich:
+// aus dem Zwischenspeicher lädt die App in einem Bruchteil davon.
+const ABWARTEN_MS = 3000;
+
+// Holt jede Datei frisch vom Server. no-cache heißt »beim Server nachfragen«:
+// GitHub Pages erlaubt dem Browser sonst zehn Minuten lang, eine alte Fassung
+// zu behalten. Wirft, wenn auch nur eine Datei fehlt.
+//
+// Jede Antwort wird sofort ganz gelesen (blob) und erst dann weitergereicht.
+// Aus zwei Gründen: Erst damit ist die Datei wirklich vollständig da, bevor
+// irgendetwas geschrieben wird. Und der Browser gibt eine Verbindung erst
+// frei, wenn ihre Antwort gelesen ist — über HTTP/1.1 hält er höchstens sechs
+// je Server offen. Zehn ungelesene Antworten blockierten sich deshalb selbst:
+// die ersten sechs warteten auf die letzten vier und umgekehrt.
+async function holeAlle() {
+  return Promise.all(DATEIEN.map(async (datei) => {
+    const antwort = await fetch(datei, { cache: 'no-cache' });
+    if (!antwort.ok) throw new Error(`${datei}: ${antwort.status}`);
+    return new Response(await antwort.blob(), { headers: antwort.headers });
+  }));
+}
+
+// Erst wenn alle Antworten da sind, wird geschrieben.
+async function fuelle() {
+  const antworten = await holeAlle();
+  const speicher = await caches.open(SPEICHER);
+  await Promise.all(antworten.map((antwort, i) => speicher.put(DATEIEN[i], antwort)));
+}
+
 self.addEventListener('install', (e) => {
   e.waitUntil(
-    caches.open(SPEICHER)
-      .then((speicher) => speicher.addAll(DATEIEN))
+    fuelle()
       // Nicht auf das Schließen aller Fenster warten: auf dem iPhone bleibt
       // eine App vom Home-Bildschirm oft tagelang im Hintergrund offen.
       .then(() => self.skipWaiting()),
@@ -53,17 +89,18 @@ self.addEventListener('fetch', (e) => {
 
   e.respondWith((async () => {
     const speicher = await caches.open(SPEICHER);
-    const alt = await speicher.match(adresse);
     // Über die Adresse, nicht über die Anfrage selbst: eine Seitenanfrage
     // (mode: navigate) lässt sich nicht mit eigenen Angaben neu stellen.
-    // no-cache heißt »beim Server nachfragen«: GitHub Pages erlaubt dem
-    // Browser sonst zehn Minuten lang, die alte Fassung zu behalten.
-    const neu = fetch(adresse, { cache: 'no-cache' }).then(async (antwort) => {
-      if (antwort.ok) await speicher.put(adresse, antwort.clone());
-      return antwort;
-    });
-    if (!alt) return neu;
-    e.waitUntil(neu.catch(() => {}));
-    return alt;
+    return (await speicher.match(adresse)) ?? fetch(adresse);
   })());
+
+  // Einmal je Öffnen der App nachsehen, nicht bei jeder einzelnen Datei.
+  if (anfrage.mode === 'navigate') {
+    e.waitUntil(
+      new Promise((weiter) => { setTimeout(weiter, ABWARTEN_MS); })
+        .then(fuelle)
+        // Kein Netz oder eine Datei fehlt: der bisherige Stand bleibt ganz.
+        .catch(() => {}),
+    );
+  }
 });

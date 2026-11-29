@@ -10,10 +10,22 @@ ohne Netz und ohne Konto.
 |---|---|---|
 | Auswahl | Text, etwa ein Ort oder eine Sportart | Tippen, auswählen oder Neues eintippen. Was einmal eingetragen wurde, wird beim nächsten Mal vorgeschlagen |
 | Ja / Nein | Etwas zum Abhaken | Jeder Tipp wechselt: ja, nein, leer |
-| Zähler | Wie oft | Erster Tipp zählt 1, die Zelle wird grün; ein Tipp auf die Zahl ändert oder leert sie |
+| Zähler | Wie oft | Erster Tipp zählt 1; ein Tipp auf die Zahl ändert oder leert sie |
 
 Beim Öffnen steht heute in der Mitte. Jede Zeile lässt sich ausfüllen, auch
 nachträglich oder im Voraus.
+
+**Farben stellt man je Spalte ein** (drei Punkte → auf die Spalte tippen).
+Grün heißt gut, rot nicht gut – was davon was ist, hängt an der Spalte:
+
+| Art | Einstellung | Wirkung |
+|---|---|---|
+| Auswahl | Ohne / Einfärben, dazu „Rot bei" | Jeder Eintrag leicht grün, außer den genannten Wörtern: die leicht rot |
+| Ja / Nein | Ohne / Ja ist gut / Nein ist gut | Die gute Antwort leicht grün, die andere leicht rot |
+| Zähler | Grün / Rot / Ohne | Die Farbe des Feldes um die Zahl |
+
+Dasselbe „nein" ist so in einer Spalte die gute Nachricht und in der anderen
+die schlechte. Leere Zellen haben nie eine Farbe.
 
 Keine Abhängigkeiten, kein Build-Schritt: was im Repository liegt, ist die App.
 
@@ -76,9 +88,12 @@ Playwright auf dem Rechner und ist deshalb nicht Teil davon; nach Änderungen am
 Aussehen laufen lassen und die Bilder in `test/bilder/` wirklich ansehen.
 
 **Eine neue Version erscheint beim zweiten Öffnen.** Die App zeigt sofort,
-was sie gespeichert hat, und holt die neue Fassung im Hintergrund
-(Begründung in `sw.js`). Nach einem Push also: App öffnen, schließen, wieder
-öffnen.
+was sie gespeichert hat, und holt die neue Fassung im Hintergrund – alle
+Dateien zusammen oder gar keine, damit nie ein neues `app.js` auf ein altes
+`logik.js` trifft (Begründung in `sw.js`). Nach einem Push also: App öffnen,
+ein paar Sekunden offen lassen, schließen, wieder öffnen.
+
+Ändert sich `sw.js` selbst, dort `SPEICHER` hochzählen.
 
 ## Aufbau
 

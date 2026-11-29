@@ -27,10 +27,18 @@
      Sie zeigt heute und was sich antippen lässt. */
   --acc: #2447c9;
   --auf-acc: #ffffff;
-  /* Grün heißt: in diesem Zähler steht eine Zahl. Sonst nichts. 4,9:1 mit
-     --auf-gruen. */
+  /* Grün und Rot heißen »gut« und »nicht gut« — was davon was ist, stellt
+     man je Spalte ein. Je drei Töne: kräftig für das Feld um eine Zahl
+     (4,9:1 und 5,4:1 mit dem Text darauf), blass als Tönung einer ganzen
+     Zelle, tief für Text auf dieser Tönung (5,5:1 und 6,2:1). */
   --gruen: #18804a;
   --auf-gruen: #ffffff;
+  --gruen-blass: #d9efe1;
+  --gruen-tief: #136b3d;
+  --rot: #c0392b;
+  --auf-rot: #ffffff;
+  --rot-blass: #f8dfdb;
+  --rot-tief: #9c2a22;
   /* Messing heißt »auffällig«, ohne zu werten: ein »ja«, ein Hinweis. */
   --messing: #86661d;
   --messing-blass: #f0e8d2;
@@ -59,6 +67,12 @@
     --auf-acc: #0c0f15;
     --gruen: #4fb477;
     --auf-gruen: #0c0f15;
+    --gruen-blass: #173322;
+    --gruen-tief: #86d9a6;
+    --rot: #e0685c;
+    --auf-rot: #0c0f15;
+    --rot-blass: #3d201d;
+    --rot-tief: #f29b91;
     --messing: #cdae68;
     --messing-blass: #332b19;
     --schatten-tief: 0 24px 60px rgba(0, 0, 0, 0.6);
@@ -79,6 +93,12 @@
   --auf-acc: #0c0f15;
   --gruen: #4fb477;
   --auf-gruen: #0c0f15;
+  --gruen-blass: #173322;
+  --gruen-tief: #86d9a6;
+  --rot: #e0685c;
+  --auf-rot: #0c0f15;
+  --rot-blass: #3d201d;
+  --rot-tief: #f29b91;
   --messing: #cdae68;
   --messing-blass: #332b19;
   --schatten-tief: 0 24px 60px rgba(0, 0, 0, 0.6);
@@ -253,6 +273,9 @@ svg { display: block; }
 /* ---------------------------------------------------------------- Zellen */
 
 .zelle {
+  /* Eigene Ebene: die Tönung liegt als Schicht hinter dem Inhalt. */
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   width: 100%;
@@ -272,6 +295,25 @@ svg { display: block; }
 /* Leerstelle in der Zeile von heute: »hier fehlt noch etwas«. */
 .offen { width: 16px; height: 16px; border: 1.5px dashed var(--blass); border-radius: 50%; }
 
+/* Getönte Zelle: ein leicht eingerücktes Feld, damit zwei getönte Nachbarn
+   nicht zu einem Balken verschmelzen. Als eigene Schicht, damit der Text
+   darüber seine volle Deckkraft behält. */
+.zelle.f-gruen::before, .zelle.f-rot::before {
+  content: "";
+  position: absolute;
+  inset: 5px 2px;
+  z-index: -1;
+  border-radius: 8px;
+}
+
+.zelle.f-gruen::before { background: var(--gruen-blass); }
+.zelle.f-rot::before { background: var(--rot-blass); }
+
+/* Ja oder nein in einer getönten Zelle. */
+.wert { font-size: 13px; font-weight: 600; }
+.f-gruen .wert { color: var(--gruen-tief); }
+.f-rot .wert { color: var(--rot-tief); }
+
 .ja, .nein { font-size: 13px; }
 .ja { padding: 3px 7px; border-radius: 7px; background: var(--messing-blass); font-weight: 600; color: var(--messing); }
 .nein { color: var(--tinte-3); }
@@ -288,6 +330,9 @@ svg { display: block; }
   font: 700 15px var(--rund);
   font-variant-numeric: tabular-nums;
 }
+
+.zahl.z-rot { background: var(--rot); color: var(--auf-rot); }
+.zahl.z-ohne { background: none; box-shadow: inset 0 0 0 1.5px var(--blass); color: var(--tinte); }
 
 /* ---------------------------------------------------------------- Knöpfe */
 
@@ -443,6 +488,7 @@ input::placeholder { color: var(--tinte-3); }
   background: var(--blatt-2);
 }
 
+.wahl.zwei { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .wahl button { height: 40px; border-radius: 9px; font-size: 15px; font-weight: 600; color: var(--tinte-2); }
 .wahl .gewaehlt { background: var(--blatt); color: var(--tinte); box-shadow: 0 1px 2px var(--blass); }
 

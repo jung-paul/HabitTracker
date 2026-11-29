@@ -13,7 +13,7 @@
 //
 // Datenform (eine einzige JSON-Struktur, damit Sicherung = Kopie ist):
 //   { version,
-//     spalten: [{ id, titel, art, vorschlaege? }],
+//     spalten: [{ id, titel, art, vorschlaege?, …Farben }],
 //     tage: { 'JJJJ-MM-TT': { [spaltenId]: wert } } }
 // Die Einträge hängen an der Kennung der Spalte, nicht an ihrem Namen: eine
 // Spalte umzubenennen lässt alles stehen. Was leer ist, wird nicht
@@ -167,7 +167,13 @@ export function vorschlaege(daten, id, heute) {
   const sortiert = [...gelernt.values()].sort((a, b) => (
     b.frisch - a.frisch || (a.zuletzt < b.zuletzt ? 1 : -1)
   ));
-  const fest = (spalte(daten, id)?.vorschlaege ?? []).filter((v) => !gelernt.has(klein(v)));
+  // Fest angeboten wird auch, was die Spalte rot färbt: ein »nein«, das eine
+  // eigene Farbe hat, soll man antippen können, ohne es je getippt zu haben.
+  const s = spalte(daten, id);
+  const fest = [];
+  for (const v of [...(s?.vorschlaege ?? []), ...(s?.rot ?? [])]) {
+    if (!gelernt.has(klein(v)) && !fest.some((f) => klein(f) === klein(v))) fest.push(v);
+  }
   return [...sortiert.map((e) => e.wert), ...fest];
 }
 
@@ -177,15 +183,44 @@ export function angleichen(text, liste) {
   return liste.find((v) => klein(v) === klein(text.trim())) ?? text;
 }
 
+// ---------------------------------------------------------------- Farben
+
+// Welche Farbe eine Zelle bekommt: 'gruen', 'rot' oder null (keine).
+// Grün und Rot heißen »gut« und »nicht gut« — was davon was ist, stellt man
+// je Spalte ein, denn dasselbe »nein« ist in einer Spalte die gute Nachricht
+// und in der anderen die schlechte:
+//   Ja / Nein — gut: 'ja' oder 'nein'. Die gute Antwort grün, die andere rot.
+//               Ohne Angabe keine Farbe.
+//   Auswahl   — farbig: alles grün, außer den Wörtern in rot.
+//               Ohne farbig keine Farbe.
+//   Zähler    — farbe: 'rot' oder 'ohne'. Ohne Angabe grün: so war es, bevor
+//               es die Einstellung gab, und gespeicherte Spalten von damals
+//               sollen aussehen wie zuvor.
+// Eine leere Zelle hat nie eine Farbe.
+export function farbeVon(s, wert) {
+  if (wert === undefined) return null;
+  if (s.art === 'zaehler') return s.farbe === 'ohne' ? null : (s.farbe ?? 'gruen');
+  if (s.art === 'janein') {
+    if (!s.gut) return null;
+    return (wert === true) === (s.gut === 'ja') ? 'gruen' : 'rot';
+  }
+  if (!s.farbig) return null;
+  return (s.rot ?? []).some((w) => klein(w) === klein(String(wert))) ? 'rot' : 'gruen';
+}
+
 // ---------------------------------------------------------------- Spalten
 
 // Kennungen werden als Objektschlüssel benutzt. Die enge Form hält Namen wie
 // »__proto__« draußen, die aus einer fremden Datei kommen könnten.
 const ID_FORM = /^[a-z0-9-]{1,20}$/i;
 
+// Wortlisten dürfen als Liste kommen (aus dem Speicher) oder als Text mit
+// Kommas (aus dem Formular).
+const wortliste = (x) => leseVorschlaege(Array.isArray(x) ? x.join(',') : x);
+
 // Bringt eine Spalte in Form, oder gibt null zurück, wenn sie keine ist.
-// Die Vorschläge dürfen als Liste kommen (aus dem Speicher) oder als Text
-// mit Kommas (aus dem Formular).
+// Jede Art behält nur die Einstellungen, die zu ihr gehören; was fehlt,
+// bleibt weg und gilt als Vorgabe (siehe farbeVon).
 export function saeubereSpalte(roh) {
   if (!roh || typeof roh !== 'object') return null;
   const id = String(roh.id ?? '');
@@ -193,7 +228,15 @@ export function saeubereSpalte(roh) {
   if (!ID_FORM.test(id) || !titel || !ARTEN.includes(roh.art)) return null;
   const s = { id, titel, art: roh.art };
   if (s.art === 'auswahl') {
-    s.vorschlaege = leseVorschlaege(Array.isArray(roh.vorschlaege) ? roh.vorschlaege.join(',') : roh.vorschlaege);
+    s.vorschlaege = wortliste(roh.vorschlaege);
+    if (roh.farbig) {
+      s.farbig = true;
+      s.rot = wortliste(roh.rot);
+    }
+  } else if (s.art === 'janein') {
+    if (roh.gut === 'ja' || roh.gut === 'nein') s.gut = roh.gut;
+  } else if (roh.farbe === 'rot' || roh.farbe === 'ohne') {
+    s.farbe = roh.farbe;
   }
   return s;
 }

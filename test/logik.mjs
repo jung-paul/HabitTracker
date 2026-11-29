@@ -6,7 +6,7 @@
 import {
   ARTEN, HOECHSTENS_SPALTEN, tagKey, tagPlus, tageZwischen, tageReihe, istTag,
   saeubere, spalte, feld, setzeFeld, naechstesJaNein, leseVorschlaege,
-  vorschlaege, angleichen, saeubereSpalte, neueSpaltenId, speichereSpalte,
+  vorschlaege, angleichen, farbeVon, saeubereSpalte, neueSpaltenId, speichereSpalte,
   entferneSpalte, verschiebeSpalte, leereDaten, ersterTag, zaehleTage,
   pruefeDaten,
 } from '../logik.js';
@@ -182,6 +182,65 @@ for (let i = 0; i < HOECHSTENS_SPALTEN + 2; i += 1) {
 }
 pruefe('Mehr als sechs Spalten gibt es nicht', voll.spalten.length, 6);
 pruefe('… ändern geht bei voller Tabelle weiter', spalte(speichereSpalte(voll, { id: 's6', titel: 'Letzte' }), 's6').titel, 'Letzte');
+
+// ---- Farben
+const zaehler = (farbe) => ({ id: 'z', titel: 'Z', art: 'zaehler', ...(farbe ? { farbe } : {}) });
+const janein = (gut) => ({ id: 'j', titel: 'J', art: 'janein', ...(gut ? { gut } : {}) });
+const auswahl = (farbig, rot = []) => ({ id: 'a', titel: 'A', art: 'auswahl', vorschlaege: [], ...(farbig ? { farbig: true, rot } : {}) });
+
+pruefe('Leere Zelle hat nie eine Farbe',
+  [farbeVon(zaehler(), undefined), farbeVon(janein('ja'), undefined), farbeVon(auswahl(true), undefined)], [null, null, null]);
+pruefe('Zähler ohne Einstellung ist grün – wie vor der Einstellung', farbeVon(zaehler(), 2), 'gruen');
+pruefe('Zähler: rot und ohne', [farbeVon(zaehler('rot'), 1), farbeVon(zaehler('ohne'), 1)], ['rot', null]);
+pruefe('Ja/Nein ohne Einstellung hat keine Farbe', [farbeVon(janein(), true), farbeVon(janein(), false)], [null, null]);
+pruefe('Ja ist gut: ja grün, nein rot', [farbeVon(janein('ja'), true), farbeVon(janein('ja'), false)], ['gruen', 'rot']);
+pruefe('Nein ist gut: nein grün, ja rot', [farbeVon(janein('nein'), false), farbeVon(janein('nein'), true)], ['gruen', 'rot']);
+pruefe('Auswahl ohne Einstellung hat keine Farbe', farbeVon(auswahl(false), 'Laufen'), null);
+pruefe('Auswahl farbig: alles grün außer den roten Wörtern',
+  [farbeVon(auswahl(true, ['nein']), 'Laufen'), farbeVon(auswahl(true, ['nein']), 'nein'), farbeVon(auswahl(true, ['nein']), 'Gym')],
+  ['gruen', 'rot', 'gruen']);
+pruefe('Auswahl farbig: Groß und klein ist dasselbe Wort', farbeVon(auswahl(true, ['nein']), 'Nein'), 'rot');
+pruefe('Auswahl farbig ohne rote Wörter: alles grün', farbeVon(auswahl(true), 'egal'), 'gruen');
+pruefe('Auswahl farbig: mehrere rote Wörter',
+  ['nein', 'krank', 'Laufen'].map((w) => farbeVon(auswahl(true, ['nein', 'krank']), w)), ['rot', 'rot', 'gruen']);
+
+pruefe('Spalte: Auswahl behält ihre Farbeinstellung, rote Wörter aus Text',
+  saeubereSpalte({ id: 's1', titel: 'Sport', art: 'auswahl', vorschlaege: 'Laufen', farbig: true, rot: ' nein , Nein, krank ' }),
+  { id: 's1', titel: 'Sport', art: 'auswahl', vorschlaege: ['Laufen'], farbig: true, rot: ['nein', 'krank'] });
+pruefe('Spalte: ohne farbig bleiben auch die roten Wörter weg',
+  saeubereSpalte({ id: 's1', titel: 'Sport', art: 'auswahl', rot: 'nein' }), { id: 's1', titel: 'Sport', art: 'auswahl', vorschlaege: [] });
+pruefe('Spalte: Ja/Nein behält gut',
+  [saeubereSpalte({ id: 's1', titel: 'A', art: 'janein', gut: 'nein' }).gut, saeubereSpalte({ id: 's1', titel: 'A', art: 'janein', gut: 'vielleicht' }).gut], ['nein', undefined]);
+pruefe('Spalte: Zähler behält rot und ohne, grün ist die Vorgabe und bleibt weg',
+  ['rot', 'ohne', 'gruen', 'lila'].map((f) => saeubereSpalte({ id: 's1', titel: 'A', art: 'zaehler', farbe: f }).farbe), ['rot', 'ohne', undefined, undefined]);
+pruefe('Spalte: jede Art behält nur ihre eigenen Einstellungen',
+  [saeubereSpalte({ id: 's1', titel: 'A', art: 'janein', farbig: true, rot: 'x', farbe: 'rot' }),
+    saeubereSpalte({ id: 's1', titel: 'A', art: 'zaehler', gut: 'ja', farbig: true })],
+  [{ id: 's1', titel: 'A', art: 'janein' }, { id: 's1', titel: 'A', art: 'zaehler' }]);
+
+// Eine Tabelle, wie sie vor den Farben gespeichert wurde, muss unverändert
+// durch die Prüfung kommen und aussehen wie zuvor.
+const vonFrueher = {
+  version: 1,
+  spalten: [
+    { id: 's1', titel: 'Sport', art: 'auswahl', vorschlaege: ['Laufen', 'Gym'] },
+    { id: 's2', titel: 'Abends', art: 'janein' },
+    { id: 's3', titel: 'Tee', art: 'zaehler' },
+  ],
+  tage: { [heute]: { s1: 'Laufen', s2: true, s3: 2 } },
+};
+pruefe('Gespeichertes von vor den Farben bleibt, wie es ist', pruefeDaten(vonFrueher), vonFrueher);
+pruefe('… und sieht aus wie zuvor: nur der Zähler grün',
+  vonFrueher.spalten.map((x) => farbeVon(x, vonFrueher.tage[heute][x.id])), [null, null, 'gruen']);
+
+const mitRot = { ...leer(), spalten: [ORT, { ...SPORT, farbig: true, rot: ['nein'] }, LESEN, KAFFEE] };
+pruefe('Rote Wörter stehen immer mit in der Auswahl', vorschlaege(mitRot, 'sport', heute), ['Laufen', 'Gym', 'nein']);
+pruefe('… aber nicht doppelt, wenn sie schon eingetragen wurden',
+  vorschlaege({ ...mitRot, tage: { '2026-11-20': { sport: 'Nein' } } }, 'sport', heute), ['Nein', 'Laufen', 'Gym']);
+pruefe('… und nicht doppelt, wenn sie auch fester Vorschlag sind',
+  vorschlaege({ ...leer(), spalten: [{ ...SPORT, vorschlaege: ['Laufen', 'nein'], farbig: true, rot: ['Nein'] }] }, 'sport', heute), ['Laufen', 'nein']);
+pruefe('Farbeinstellung ändern lässt die Einträge stehen',
+  feld(speichereSpalte(setzeFeld(mitRot, heute, 'sport', 'nein'), { id: 'sport', titel: 'Sport', farbig: false }), heute, 'sport'), 'nein');
 
 // ---- Ganzes
 pruefe('ersterTag ohne Einträge', ersterTag(leer()), null);

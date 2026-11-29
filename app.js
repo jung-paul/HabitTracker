@@ -10,6 +10,8 @@
 //   Auswahl   — Tipp öffnet die Auswahl mit dem, was schon einmal dastand
 //   Ja / Nein — Tipp wechselt ja, nein, leer
 //   Zähler    — Tipp zählt 1; ein Tipp auf die Zahl ändert sie
+// Ob und wie eine Spalte ihre Zellen grün oder rot färbt, stellt man bei der
+// Spalte ein.
 //
 // Was hier steht, *zeigt* nur. Was in eine Zelle darf, was vorgeschlagen
 // wird und was eine gültige Spalte ist, entscheidet logik.js — und wird dort
@@ -17,7 +19,7 @@
 
 import {
   HOECHSTENS_SPALTEN, tagKey, tagDatum, tagPlus, tageZwischen, tageReihe, feld,
-  setzeFeld, naechstesJaNein, vorschlaege, angleichen, neueSpaltenId,
+  setzeFeld, naechstesJaNein, vorschlaege, angleichen, farbeVon, neueSpaltenId,
   speichereSpalte, entferneSpalte, verschiebeSpalte, ersterTag, leereDaten,
   pruefeDaten, zaehleTage,
 } from './logik.js';
@@ -140,8 +142,19 @@ const mehrzahl = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
 const ART = {
   auswahl: { name: 'Auswahl', sagt: 'Text zum Auswählen, etwa ein Ort oder eine Sportart. Was du einträgst, wird beim nächsten Mal vorgeschlagen.' },
   janein: { name: 'Ja / Nein', sagt: 'Jeder Tipp wechselt weiter: ja, nein, leer.' },
-  zaehler: { name: 'Zähler', sagt: 'Zählt, wie oft. Der erste Tipp zählt 1, die Zelle wird grün; ein Tipp auf die Zahl ändert oder leert sie.' },
+  zaehler: { name: 'Zähler', sagt: 'Zählt, wie oft. Der erste Tipp zählt 1; ein Tipp auf die Zahl ändert oder leert sie.' },
 };
+
+// Die Farbeinstellung einer Spalte in einem Halbsatz, für die Liste im Menü.
+function beschreibe(s) {
+  const art = ART[s.art].name;
+  if (s.art === 'auswahl') {
+    if (!s.farbig) return art;
+    return s.rot.length ? `${art} · rot bei ${s.rot.join(', ')}, sonst grün` : `${art} · grün`;
+  }
+  if (s.art === 'janein') return s.gut ? `${art} · ${s.gut} ist gut` : art;
+  return `${art} · ${s.farbe === 'rot' ? 'rot' : s.farbe === 'ohne' ? 'ohne Farbe' : 'grün'}`;
+}
 
 // ---------------------------------------------------------------- Zellen
 
@@ -165,10 +178,13 @@ function zelle(s, tag, istHeute) {
   // Leere Zellen bleiben leer — außer heute: dort steht blass, was fehlt.
   // Die Zeile von heute ist die, die ausgefüllt werden will.
   const offen = istHeute && h('span', { class: 'offen', 'aria-hidden': 'true' });
+  // Grün, rot oder nichts — entscheidet die Einstellung der Spalte.
+  const farbe = farbeVon(s, wert);
+  const getoent = farbe ? ` f-${farbe}` : '';
 
   if (s.art === 'auswahl') {
     return h('button', {
-      type: 'button', class: 'zelle', 'data-spalte': s.id, 'aria-label': `${wo}: ${wert ?? 'leer'}`,
+      type: 'button', class: `zelle${getoent}`, 'data-spalte': s.id, 'aria-label': `${wo}: ${wert ?? 'leer'}`,
       onclick: () => waehleText(s, tag),
     }, wert !== undefined
       ? h('span', { class: 'wort' }, wert)
@@ -177,19 +193,25 @@ function zelle(s, tag, istHeute) {
 
   if (s.art === 'janein') {
     const sagt = wert === true ? 'ja' : wert === false ? 'nein' : 'leer';
+    // Mit Farbe trägt die Zelle die Aussage; das Wort steht dann schlicht
+    // darin. Ohne Farbe bleibt es bei »ja« hervorgehoben und »nein« blass.
+    const wort = farbe ? 'wert' : wert ? 'ja' : 'nein';
     return h('button', {
-      type: 'button', class: 'zelle mittig', 'data-spalte': s.id, 'aria-label': `${wo}: ${sagt}`,
+      type: 'button', class: `zelle mittig${getoent}`, 'data-spalte': s.id, 'aria-label': `${wo}: ${sagt}`,
       onclick: () => aendereFeld(tag, s.id, naechstesJaNein(wert)),
-    }, wert === undefined ? offen : h('span', { class: wert ? 'ja' : 'nein' }, sagt));
+    }, wert === undefined ? offen : h('span', { class: wort }, sagt));
   }
 
+  // Die Zahl sitzt in einem kräftigen Feld (grün oder rot) — oder, ohne
+  // Farbe, in einem umrandeten.
+  const zahl = farbe === 'gruen' ? 'zahl' : `zahl ${farbe === 'rot' ? 'z-rot' : 'z-ohne'}`;
   return h('button', {
     type: 'button', class: 'zelle mittig', 'data-spalte': s.id, 'aria-label': `${wo}: ${wert ?? 'leer'}`,
     // Der erste Tipp zählt 1 — das ist der häufigste Eintrag und soll einen
     // Tipp kosten. Steht schon eine Zahl da, öffnet der Tipp die Auswahl:
     // so ändert ein versehentlicher Tipp nie still einen vorhandenen Wert.
     onclick: () => (wert ? waehleZahl(s, tag) : aendereFeld(tag, s.id, 1)),
-  }, wert ? h('span', { class: 'zahl' }, String(wert)) : offen);
+  }, wert ? h('span', { class: zahl }, String(wert)) : offen);
 }
 
 function reihe(tag, heute) {
@@ -406,9 +428,17 @@ function merkeMonat() {
 // ---------------------------------------------------------------- Spalten
 
 function oeffneFormular(s) {
+  // Die Farbfelder aller drei Arten stehen immer im Formular, auch wenn nur
+  // eines gilt: beim Anlegen lässt sich die Art noch umschalten.
   z.formular = s
-    ? { id: s.id, titel: s.titel, art: s.art, vorschlaege: (s.vorschlaege ?? []).join(', '), neu: false }
-    : { id: neueSpaltenId(z.daten), titel: '', art: 'auswahl', vorschlaege: '', neu: true, fokus: true };
+    ? {
+      id: s.id, titel: s.titel, art: s.art, vorschlaege: (s.vorschlaege ?? []).join(', '),
+      gut: s.gut ?? '', farbig: !!s.farbig, rot: (s.rot ?? []).join(', '), farbe: s.farbe ?? 'gruen', neu: false,
+    }
+    : {
+      id: neueSpaltenId(z.daten), titel: '', art: 'auswahl', vorschlaege: '',
+      gut: '', farbig: false, rot: '', farbe: 'gruen', neu: true, fokus: true,
+    };
   z.ansicht = 'mehr';
   z.meldung = null;
   zeichne();
@@ -423,7 +453,10 @@ function sichereFormular() {
     return;
   }
   z.formular = null;
-  aendere(speichereSpalte(z.daten, { id: f.id, titel: f.titel, art: f.art, vorschlaege: f.vorschlaege }));
+  aendere(speichereSpalte(z.daten, {
+    id: f.id, titel: f.titel, art: f.art, vorschlaege: f.vorschlaege,
+    gut: f.gut, farbig: f.farbig, rot: f.rot, farbe: f.farbe,
+  }));
 }
 
 function ansichtFormular() {
@@ -447,6 +480,35 @@ function ansichtFormular() {
     onclick: () => { f.art = wert; zeichne(); },
   }, ART[wert].name);
 
+  // Eine Auswahl-Leiste für eine Farbeinstellung: [Wert, Beschriftung]-Paare.
+  const wahl = (schluessel, paare) => h('div', { class: paare.length === 2 ? 'wahl zwei' : 'wahl' },
+    paare.map(([wert, text]) => h('button', {
+      type: 'button', class: f[schluessel] === wert ? 'gewaehlt' : '', 'aria-pressed': String(f[schluessel] === wert),
+      onclick: () => { f[schluessel] = wert; zeichne(); },
+    }, text)));
+
+  let farben;
+  if (f.art === 'janein') {
+    farben = [
+      wahl('gut', [['', 'Ohne'], ['ja', 'Ja ist gut'], ['nein', 'Nein ist gut']]),
+      h('p', { class: 'leise' }, f.gut === 'ja' ? 'Ja wird leicht grün, nein leicht rot.'
+        : f.gut === 'nein' ? 'Nein wird leicht grün, ja leicht rot.'
+          : 'Ja und nein bleiben ohne Farbe.'),
+    ];
+  } else if (f.art === 'zaehler') {
+    farben = [
+      wahl('farbe', [['gruen', 'Grün'], ['rot', 'Rot'], ['ohne', 'Ohne']]),
+      h('p', { class: 'leise' }, 'Die Farbe der Zahl, sobald eine dasteht.'),
+    ];
+  } else {
+    farben = [
+      wahl('farbig', [[false, 'Ohne'], [true, 'Einfärben']]),
+      h('p', { class: 'leise' }, f.farbig
+        ? 'Jeder Eintrag wird leicht grün – außer denen, die du hier als rot nennst.'
+        : 'Die Einträge bleiben ohne Farbe.'),
+    ];
+  }
+
   return h('form', {
     class: 'rahmen seite', novalidate: true,
     onsubmit: (e) => { e.preventDefault(); sichereFormular(); },
@@ -467,6 +529,9 @@ function ansichtFormular() {
     placeholder: 'zum Beispiel Laufen, Gym', autocapitalize: 'words',
   }),
   f.art === 'auswahl' && h('p', { class: 'leise' }, 'Mit Komma getrennt, kann leer bleiben. Alles, was du später einträgst, kommt von selbst dazu.'),
+  h('div', { class: 'feld' }, h('span', {}, 'Farben'), farben),
+  f.art === 'auswahl' && f.farbig && feldFuer('f-rot', 'Rot bei', 'rot', { placeholder: 'zum Beispiel nein', autocapitalize: 'off' }),
+  f.art === 'auswahl' && f.farbig && h('p', { class: 'leise' }, 'Mit Komma getrennt. Diese Einträge stehen immer mit in der Auswahl.'),
   f.fehler && h('p', { class: 'fehler', role: 'alert' }, f.fehler),
   h('div', { class: 'knoepfe' },
     h('button', { type: 'button', class: 'flach', onclick: () => { z.formular = null; zeichne(); } }, 'Abbrechen'),
@@ -491,11 +556,11 @@ function abschnittSpalten() {
       spalten.map((s, i) => h('li', { class: 'eintrag' },
         h('button', { type: 'button', class: 'oeffnen', onclick: () => oeffneFormular(s) },
           h('span', { class: 'name' }, s.titel),
-          h('span', { class: 'unterzeile' }, ART[s.art].name)),
+          h('span', { class: 'unterzeile' }, beschreibe(s))),
         h('span', { class: 'ordnen' },
           knopf('hoch', `${s.titel} nach vorn`, { disabled: i === 0, onclick: () => aendere(verschiebeSpalte(z.daten, s.id, -1)) }),
           knopf('runter', `${s.titel} nach hinten`, { disabled: i === spalten.length - 1, onclick: () => aendere(verschiebeSpalte(z.daten, s.id, 1)) }))))),
-    spalten.length > 0 && h('p', { class: 'leise' }, 'Von oben nach unten ist in der Tabelle von links nach rechts.'),
+    spalten.length > 0 && h('p', { class: 'leise' }, 'Von oben nach unten ist in der Tabelle von links nach rechts. Tippe auf eine Spalte, um Namen, Vorschläge und Farben zu ändern.'),
     h('button', { type: 'button', class: 'haupt', disabled: voll, onclick: () => oeffneFormular(null) }, 'Neue Spalte'),
     voll && h('p', { class: 'leise' }, `Mehr als ${HOECHSTENS_SPALTEN} Spalten passen auf dem iPhone nicht nebeneinander.`));
 }
@@ -593,6 +658,8 @@ function ansichtMehr() {
       h('h2', {}, 'Bedienung'),
       h('dl', { class: 'hilfe' },
         ['auswahl', 'janein', 'zaehler'].map((a) => [h('dt', {}, ART[a].name), h('dd', {}, ART[a].sagt)]),
+        h('dt', {}, 'Farben'),
+        h('dd', {}, 'Stellst du je Spalte ein: oben auf die Spalte tippen. Grün heißt gut, rot nicht gut – was davon was ist, bestimmst du.'),
         h('dt', {}, 'Andere Tage'),
         h('dd', {}, 'Nach oben geht es in die Vergangenheit, nach unten in die Zukunft. Jede Zeile lässt sich ausfüllen, auch im Voraus.'))));
 }
