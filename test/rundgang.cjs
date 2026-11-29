@@ -20,6 +20,7 @@ const { chromium, devices } = require('playwright');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 const WURZEL = path.join(__dirname, '..');
 const BILDER = path.join(__dirname, 'bilder');
@@ -208,7 +209,7 @@ async function rundgang(browser) {
   soll('Weitere Tage: vier Wochen mehr', await seite.locator('tr[data-tag]').last().getAttribute('data-tag'), '2027-01-10');
 
   // Spalten: verschieben, umbenennen, löschen, anlegen bis zur Grenze
-  await knopf(seite, 'Spalten und Sicherung').click();
+  await knopf(seite, 'Einstellungen').click();
   soll('Liste der Spalten', await spaltenliste(seite), ['Ort', 'Sport', 'Lesen', 'Kaffee', 'Obst']);
   await bild(seite, '05-spalten');
   soll('Beispielmodus bietet keine Sicherung an', await seite.getByText('Sicherung speichern').count(), 0);
@@ -234,7 +235,7 @@ async function rundgang(browser) {
   await knopf(seite, 'Speichern').click();
   soll('Die Liste nennt die neuen Farben', await unterzeilen(seite),
     ['Auswahl', 'Auswahl · rot bei nein, Yoga, sonst grün', 'Ja / Nein · nein ist gut', 'Zähler · grün', 'Zähler · rot']);
-  await knopf(seite, 'Zurück zur Tabelle').click();
+  await knopf(seite, 'Tabelle').click();
   soll('Nein ist gut: das Ja von vorhin ist jetzt rot', await farbe(seite, '2026-11-29', 3), 'rot');
   soll('Ein weiteres rotes Wort färbt vorhandene Einträge um', await farbe(seite, '2026-11-30', 2), 'rot');
   soll('Zähler in Rot', await zelle(seite, '2026-11-29', 5).locator('.zahl').getAttribute('class'), 'zahl z-rot');
@@ -243,7 +244,7 @@ async function rundgang(browser) {
   await bild(seite, '07-farben-geaendert');
 
   // Farbe wieder abschalten, eine Spalte löschen
-  await knopf(seite, 'Spalten und Sicherung').click();
+  await knopf(seite, 'Einstellungen').click();
   await seite.locator('.oeffnen', { hasText: 'Sport' }).click();
   await knopf(seite, 'Ohne').click();
   soll('Ohne Farbe kein Feld für rote Wörter', await seite.locator('#f-rot').count(), 0);
@@ -253,10 +254,10 @@ async function rundgang(browser) {
   soll('Löschen fragt nach', await seite.locator('.gefahr p').innerText(), '»Lesen« mit allen Einträgen dieser Spalte löschen? Das lässt sich nicht zurückholen.');
   await knopf(seite, 'Endgültig löschen').click();
   soll('Spalte löschen', await spaltenliste(seite), ['Ort', 'Sport', 'Obst', 'Tee']);
-  await knopf(seite, 'Zurück zur Tabelle').click();
+  await knopf(seite, 'Tabelle').click();
   soll('Die Tabelle folgt den Spalten', await titel(seite), ['Tag', 'Ort', 'Sport', 'Obst', 'Tee']);
   soll('Farbe abgeschaltet: die Einträge stehen ohne da', [await steht(seite, '2026-11-30', 2), await farbe(seite, '2026-11-30', 2)], ['Yoga', null]);
-  await knopf(seite, 'Spalten und Sicherung').click();
+  await knopf(seite, 'Einstellungen').click();
   for (const name of ['Fünfte', 'Sechste']) {
     await knopf(seite, 'Neue Spalte').click();
     await seite.fill('#f-titel', name);
@@ -264,7 +265,7 @@ async function rundgang(browser) {
     await knopf(seite, 'Speichern').click();
   }
   soll('Bei sechs Spalten ist Schluss', [await knopf(seite, 'Neue Spalte').isDisabled(), (await spaltenliste(seite)).length], [true, 6]);
-  await knopf(seite, 'Zurück zur Tabelle').click();
+  await knopf(seite, 'Tabelle').click();
   soll('Sechs Spalten passen in die Breite', await passtInDieBreite(seite), true);
   await bild(seite, '08-sechs-spalten');
   soll('Beispielmodus schreibt nichts in den Speicher', await seite.evaluate(() => localStorage.length), 0);
@@ -303,7 +304,7 @@ async function rundgang(browser) {
   await knopf(seite, 'Zähler').click();
   await knopf(seite, 'Speichern').click();
   soll('Vier Spalten angelegt', await spaltenliste(seite), ['Ort', 'Sport', 'Abends', 'Tee']);
-  await knopf(seite, 'Zurück zur Tabelle').click();
+  await knopf(seite, 'Tabelle').click();
   await seite.waitForSelector(HEUTE);
   soll('Tabelle mit den eigenen Spalten', await titel(seite), ['Tag', 'Ort', 'Sport', 'Abends', 'Tee']);
   soll('Leer: drei Wochen zurück, zwei voraus',
@@ -331,7 +332,7 @@ async function rundgang(browser) {
     [await titel(seite), await steht(seite, '2026-11-29', 1), await steht(seite, '2026-11-29', 4), await farbe(seite, '2026-11-29', 2), await farbe(seite, '2026-11-29', 3)],
     [['Tag', 'Ort', 'Sport', 'Abends', 'Tee'], 'Mainz', '1', 'rot', 'gruen']);
 
-  await knopf(seite, 'Spalten und Sicherung').click();
+  await knopf(seite, 'Einstellungen').click();
   const [geladen] = await Promise.all([seite.waitForEvent('download'), knopf(seite, 'Sicherung speichern').click()]);
   const sicherung = path.join(BILDER, 'sicherung.json');
   await geladen.saveAs(sicherung);
@@ -367,7 +368,7 @@ async function rundgang(browser) {
   await seite.setInputFiles('#sicherung-datei', fremd);
   await warte('Unlesbare Datei wird abgewiesen', () => seite.locator('.hinweis').innerText(),
     'Die Datei lässt sich nicht lesen. Ist es eine Sicherung aus der Strichliste?');
-  await knopf(seite, 'Zurück zur Tabelle').click();
+  await knopf(seite, 'Tabelle').click();
   soll('Abgewiesenes ändert nichts', [await titel(seite), await steht(seite, '2026-11-29', 4)], [['Tag', 'Ort', 'Sport', 'Abends', 'Tee'], '1']);
   fs.rmSync(sicherung);
   fs.rmSync(fremd);
@@ -378,6 +379,117 @@ async function rundgang(browser) {
   await seite.reload();
   await seite.waitForSelector(HEUTE, { timeout: 5000 }).catch(() => {});
   soll('Startet ohne Netz, mit den eigenen Daten', await steht(seite, '2026-11-29', 1).catch(() => null), 'Mainz');
+  await kontext.close();
+
+  // ---- Statistik: die Ansicht zeigt, was logik.js rechnet
+  // Erwartet wird nicht eine abgeschriebene Zahl, sondern das Ergebnis der
+  // geprüften Rechenregeln über dieselben Beispieldaten. So fällt auf, wenn
+  // die Ansicht etwas anderes zeigt, als gerechnet wurde.
+  const logik = await import(pathToFileURL(path.join(WURZEL, 'logik.js')).href);
+  const { beispielDaten } = await import(pathToFileURL(path.join(WURZEL, 'beispiel.js')).href);
+  const muster = beispielDaten('2026-11-29');
+  const gerechnet = (art) => {
+    const { von, bis } = logik.zeitraum(muster, '2026-11-29', art);
+    const je = {};
+    for (const sp of muster.spalten) je[sp.titel] = { ...logik.auswertung(muster, sp, von, bis), lauf: logik.verlauf(muster, sp, von, bis) };
+    return je;
+  };
+  ({ kontext, seite } = await oeffne());
+  await seite.goto(`${ADRESSE}?beispiel`);
+  await seite.waitForSelector(HEUTE);
+  await knopf(seite, 'Statistik').click();
+  // Der Name genau, nicht als Teil: »Ort« steckt auch in »Sport«.
+  const block = (name) => seite.locator('.abschnitt', { has: seite.locator('h2', { hasText: new RegExp(`^${name}$`) }) });
+  // Name und Zahl sind zwei Kästchen nebeneinander; gelesen wird mit einem
+  // Leerzeichen dazwischen, wie man es sieht.
+  const legende = async (name) => (await block(name).locator('.legende li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
+  const ablesung = (name) => block(name).locator('.ablesung').innerText();
+
+  let e = gerechnet('wochen');
+  soll('Statistik: ein Abschnitt je Spalte, in ihrer Reihenfolge', await seite.locator('.abschnitt h2').allInnerTexts(), ['Ort', 'Sport', 'Lesen', 'Kaffee', 'Obst']);
+  soll('Statistik nennt ihren Zeitraum', await seite.locator('.seite > .leise').innerText(), '2.11.2026 bis heute · 28 Tage. Vorgemerktes zählt nicht mit.');
+  soll('Wertende Auswahl: gut, das rote Wort, offen – mit Zahlen',
+    await legende('Sport'), [`gut ${e.Sport.gruen}`, `nein ${e.Sport.rot}`, `offen ${e.Sport.tage - e.Sport.mit}`]);
+  soll('Die Teile des Balkens ergeben zusammen den Zeitraum', e.Sport.gruen + e.Sport.rot + (e.Sport.tage - e.Sport.mit), 28);
+  soll('Der Balken zeigt nur Teile, die es gibt',
+    await block('Sport').locator('.teile i').count(), [e.Sport.gruen, e.Sport.rot, e.Sport.tage - e.Sport.mit].filter((n) => n > 0).length);
+  soll('Rangliste: was wie oft dastand, häufigstes zuerst',
+    await block('Sport').locator('.rang li').evaluateAll((zeilen) => zeilen.map((li) => [li.querySelector('.rang-name').textContent, Number(li.querySelector('.rang-zahl').textContent)])),
+    e.Sport.werte.map((w) => [w.wert, w.anzahl]));
+  soll('Rangliste: der längste Balken füllt die Breite, die anderen im Verhältnis',
+    await block('Sport').locator('.rang-balken i').evaluateAll((balken) => balken.map((b) => Math.round((b.getBoundingClientRect().width / b.parentElement.getBoundingClientRect().width) * 100))),
+    e.Sport.werte.map((w) => Math.round((w.anzahl / e.Sport.werte[0].anzahl) * 100)));
+  soll('Auswahl ohne Farben: nur die Rangliste', [await block('Ort').locator('.teile').count(), await block('Ort').locator('.rang li').count()], [0, e.Ort.werte.length]);
+  soll('Ja/Nein mit »ja ist gut«: ja, nein, offen', await legende('Lesen'), [`ja ${e.Lesen.gruen}`, `nein ${e.Lesen.rot}`, `offen ${e.Lesen.tage - e.Lesen.mit}`]);
+  soll('Serien stehen bei wertenden Spalten', await block('Lesen').locator('.kacheln dt').allInnerTexts(), ['Serie jetzt', 'Längste Serie', 'Anteil grün']);
+  const serie = logik.serien(muster, muster.spalten.find((x) => x.titel === 'Lesen'), '2026-11-29');
+  soll('Serien wie gerechnet', (await block('Lesen').locator('.kacheln dd').allInnerTexts()).slice(0, 2),
+    [`${serie.aktuell} ${serie.aktuell === 1 ? 'Tag' : 'Tage'}`, `${serie.laengste} ${serie.laengste === 1 ? 'Tag' : 'Tage'}`]);
+  soll('Kennzahlen bleiben einzeilig', await seite.locator('.kacheln dd').evaluateAll((z) => z.every((x) => x.getBoundingClientRect().height < 30)), true);
+  soll('Zähler: Summe, Tage, Schnitt',
+    await block('Kaffee').locator('.kacheln dd').allInnerTexts(),
+    [String(e.Kaffee.summe), `${e.Kaffee.mit} von 28`, new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 }).format(e.Kaffee.summe / 4)]);
+  soll('Zähler über vier Wochen: eine Säule je Tag', await block('Kaffee').locator('.saeule').count(), 28);
+  soll('Säulen: anfangs ist die letzte gewählt, ihre Zahl steht da', await ablesung('Kaffee'), `${e.Kaffee.lauf.stuecke[27].summe} am So, 29.11.`);
+  soll('Säulen: die höchste reicht bis zur oberen Linie, die anderen im Verhältnis',
+    await block('Kaffee').locator('.saeule').evaluateAll((slots) => slots.map((sl) => (sl.firstElementChild ? Math.round((sl.firstElementChild.getBoundingClientRect().height / sl.getBoundingClientRect().height) * 100) : 0))),
+    e.Kaffee.lauf.stuecke.map((x) => Math.round((x.summe / Math.max(...e.Kaffee.lauf.stuecke.map((y) => y.summe))) * 100)));
+  soll('Säulen sind höchstens 24 Punkte breit', await block('Kaffee').locator('.saeule i').evaluateAll((b) => b.every((x) => x.getBoundingClientRect().width <= 24)), true);
+  const flaeche = block('Kaffee').locator('.flaeche');
+  await flaeche.scrollIntoViewIfNeeded();
+  const rand = await flaeche.boundingBox();
+  await seite.mouse.click(rand.x + 3, rand.y + rand.height / 2);
+  soll('Antippen wählt die Säule unter dem Finger', await ablesung('Kaffee'), `${e.Kaffee.lauf.stuecke[0].summe} am Mo, 2.11.`);
+  await flaeche.press('ArrowRight');
+  soll('Pfeiltaste geht zur nächsten', await ablesung('Kaffee'), `${e.Kaffee.lauf.stuecke[1].summe} am Di, 3.11.`);
+  soll('Dieselben Zahlen stehen als Tabelle zum Vorlesen da',
+    await block('Kaffee').locator('.nur-vorlesen td').evaluateAll((z) => z.map((x) => Number(x.textContent))), e.Kaffee.lauf.stuecke.map((x) => x.summe));
+  soll('Statistik passt in die Breite', await passtInDieBreite(seite), true);
+  await seite.evaluate(() => window.scrollTo(0, 0));
+  await bild(seite, '15-statistik');
+  await block('Kaffee').locator('h2').scrollIntoViewIfNeeded();
+  await bild(seite, '16-statistik-zaehler');
+
+  await knopf(seite, '12 Monate').click();
+  e = gerechnet('jahr');
+  soll('Zwölf Monate: der Zeitraum', await seite.locator('.seite > .leise').innerText(), `1.12.2025 bis heute · ${e.Kaffee.tage} Tage. Vorgemerktes zählt nicht mit.`);
+  soll('Zwölf Monate: zwölf Säulen, jede mit ihrem Monat darunter',
+    [await block('Kaffee').locator('.saeule').count(), await block('Kaffee').locator('.achse span').allInnerTexts()],
+    [12, ['Dez', 'Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov']]);
+  soll('Zwölf Monate: Kennzahlen bleiben einzeilig, auch »42 von 364«',
+    await seite.locator('.kacheln dd').evaluateAll((z) => z.every((x) => x.getBoundingClientRect().height < 30)), true);
+  soll('Zwölf Monate: die Summe folgt dem Zeitraum', await block('Kaffee').locator('.kacheln dd').first().innerText(), String(e.Kaffee.summe));
+  soll('Zwölf Monate: die letzte Säule ist der laufende Monat', await ablesung('Kaffee'), `${e.Kaffee.lauf.stuecke[11].summe} im November 2026`);
+  soll('Monatsnamen unter den Säulen sind nicht abgeschnitten',
+    await block('Kaffee').locator('.achse span').evaluateAll((namen) => namen.every((n) => n.scrollWidth <= n.clientWidth)), true);
+  await block('Kaffee').locator('h2').scrollIntoViewIfNeeded();
+  await bild(seite, '17-statistik-jahr');
+
+  await knopf(seite, 'Alles').click();
+  e = gerechnet('alles');
+  soll('Alles: ab dem ersten Eintrag', await seite.locator('.seite > .leise').innerText(), `20.9.2026 bis heute · ${e.Kaffee.tage} Tage. Vorgemerktes zählt nicht mit.`);
+  soll('Alles: Monate von September bis November', await block('Kaffee').locator('.achse span').allInnerTexts(), ['Sep', 'Okt', 'Nov']);
+  soll('Vorgemerktes zählt nicht: Hamburg am nächsten Wochenende fehlt in der Zählung',
+    await block('Ort').locator('.rang li').evaluateAll((zeilen) => Object.fromEntries(zeilen.map((li) => [li.querySelector('.rang-name').textContent, Number(li.querySelector('.rang-zahl').textContent)])).Hamburg), 4);
+
+  // Die Statistik richtet sich nach den Farben der Spalte.
+  await knopf(seite, 'Einstellungen').click();
+  await seite.locator('.oeffnen', { hasText: 'Lesen' }).click();
+  await knopf(seite, 'Nein ist gut').click();
+  await knopf(seite, 'Speichern').click();
+  await knopf(seite, 'Statistik').click();
+  soll('Farbe umgestellt: jetzt ist nein grün und steht vorn', await legende('Lesen'), [`nein ${e.Lesen.rot}`, `ja ${e.Lesen.gruen}`, `offen ${e.Lesen.tage - e.Lesen.mit}`]);
+  soll('Die Statistik merkt sich den Zeitraum beim Wechsel der Reiter', await knopf(seite, 'Alles').getAttribute('aria-pressed'), 'true');
+  await kontext.close();
+
+  // Ohne Spalten gibt es nichts auszuwerten.
+  ({ kontext, seite } = await oeffne());
+  await seite.goto(ADRESSE);
+  await seite.waitForSelector('.einstieg');
+  await knopf(seite, 'Statistik').click();
+  soll('Statistik ohne Spalten: ein Hinweis statt leerer Abschnitte',
+    [await seite.locator('.abschnitt').count(), await seite.locator('.einstieg').innerText()],
+    [0, 'Hier steht die Auswertung, sobald es Spalten gibt. Lege sie in den Einstellungen an.']);
   await kontext.close();
 
   // ---- Aktualisieren: eine neue Fassung kommt beim zweiten Öffnen — und nur ganz
@@ -434,6 +546,8 @@ async function rundgang(browser) {
   await seite.waitForSelector(HEUTE);
   await zelle(seite, '2026-11-29', 4).click();
   await bild(seite, '12-tabelle-dunkel');
+  await knopf(seite, 'Statistik').click();
+  await bild(seite, '18-statistik-dunkel');
   await kontext.close();
 
   // ---- Schmalstes iPhone (SE, 320) und ein Tablett: nichts darf seitwärts rollen

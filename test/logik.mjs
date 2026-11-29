@@ -8,7 +8,7 @@ import {
   saeubere, spalte, feld, setzeFeld, naechstesJaNein, leseVorschlaege,
   vorschlaege, angleichen, farbeVon, saeubereSpalte, neueSpaltenId, speichereSpalte,
   entferneSpalte, verschiebeSpalte, leereDaten, ersterTag, zaehleTage,
-  pruefeDaten,
+  pruefeDaten, ZEITRAEUME, zeitraum, wertet, auswertung, serien, verlauf,
 } from '../logik.js';
 import { beispielDaten } from '../beispiel.js';
 
@@ -241,6 +241,80 @@ pruefe('… und nicht doppelt, wenn sie auch fester Vorschlag sind',
   vorschlaege({ ...leer(), spalten: [{ ...SPORT, vorschlaege: ['Laufen', 'nein'], farbig: true, rot: ['Nein'] }] }, 'sport', heute), ['Laufen', 'nein']);
 pruefe('Farbeinstellung ändern lässt die Einträge stehen',
   feld(speichereSpalte(setzeFeld(mitRot, heute, 'sport', 'nein'), { id: 'sport', titel: 'Sport', farbig: false }), heute, 'sport'), 'nein');
+
+// ---- Statistik
+pruefe('Drei Zeiträume', ZEITRAEUME, ['wochen', 'jahr', 'alles']);
+pruefe('Vier Wochen: 28 Tage bis heute', zeitraum(leer(), heute, 'wochen'), { von: '2026-11-02', bis: heute });
+pruefe('Vier Wochen sind genau 28 Tage', tageZwischen('2026-11-02', heute) + 1, 28);
+pruefe('Zwölf Monate: vom Ersten des Monats vor elf Monaten', zeitraum(leer(), heute, 'jahr'), { von: '2025-12-01', bis: heute });
+pruefe('Zwölf Monate über den Jahreswechsel', zeitraum(leer(), '2027-01-15', 'jahr'), { von: '2026-02-01', bis: '2027-01-15' });
+pruefe('Alles: ab dem ersten Eintrag', zeitraum(mit([['2026-03-04', 'a'], ['2026-11-01', 'b']]), heute, 'alles'), { von: '2026-03-04', bis: heute });
+pruefe('Alles ohne Einträge: nur heute', zeitraum(leer(), heute, 'alles'), { von: heute, bis: heute });
+pruefe('Alles, wenn nur Vorgemerktes dasteht: nur heute', zeitraum(mit([['2026-12-05', 'a']]), heute, 'alles'), { von: heute, bis: heute });
+
+pruefe('Was wertet: Ja/Nein mit gut, Auswahl mit farbig – der Zähler nie',
+  [wertet(janein('ja')), wertet(janein()), wertet(auswahl(true)), wertet(auswahl(false)), wertet(zaehler()), wertet(zaehler('rot'))],
+  [true, false, true, false, false, false]);
+
+// Eine Woche zum Nachzählen: Mo 23.11. bis So 29.11.
+const SPORT_F = { id: 'sport', titel: 'Sport', art: 'auswahl', vorschlaege: [], farbig: true, rot: ['nein'] };
+const ABENDS = { id: 'abends', titel: 'Abends', art: 'janein', gut: 'nein' };
+const TEE = { id: 'tee', titel: 'Tee', art: 'zaehler' };
+const woche = {
+  version: 1,
+  spalten: [SPORT_F, ABENDS, TEE],
+  tage: {
+    '2026-11-23': { sport: 'Laufen', abends: false, tee: 2 },
+    '2026-11-24': { sport: 'nein', abends: false },
+    '2026-11-25': { sport: 'Gym', abends: true, tee: 1 },
+    '2026-11-26': { sport: 'laufen', abends: false },
+    '2026-11-27': { abends: false, tee: 3 },
+    '2026-11-28': { sport: 'Laufen', abends: false },
+    // der 29. (heute) ist noch leer; der 30. ist vorgemerkt
+    '2026-11-30': { sport: 'Gym', tee: 9 },
+  },
+};
+pruefe('Auswertung Auswahl: Tage, Farben, Rangfolge',
+  auswertung(woche, SPORT_F, '2026-11-23', heute),
+  { tage: 7, mit: 5, gruen: 4, rot: 1, werte: [{ wert: 'Laufen', anzahl: 3 }, { wert: 'Gym', anzahl: 1 }, { wert: 'nein', anzahl: 1 }] });
+pruefe('Auswertung Auswahl ohne Farben zählt keine Farben',
+  auswertung(woche, { ...SPORT_F, farbig: false }, '2026-11-23', heute).gruen, 0);
+pruefe('Auswertung Ja/Nein: nein ist gut',
+  auswertung(woche, ABENDS, '2026-11-23', heute), { tage: 7, mit: 6, gruen: 5, rot: 1, ja: 1, nein: 5 });
+pruefe('Auswertung Ja/Nein ohne gut: zählt ja und nein, keine Farben',
+  auswertung(woche, { ...ABENDS, gut: undefined }, '2026-11-23', heute), { tage: 7, mit: 6, gruen: 0, rot: 0, ja: 1, nein: 5 });
+pruefe('Auswertung Zähler: Summe und Tage mit Eintrag, keine Wertung',
+  auswertung(woche, TEE, '2026-11-23', heute), { tage: 7, mit: 3, gruen: 0, rot: 0, summe: 6 });
+pruefe('Auswertung zählt nur den Zeitraum', auswertung(woche, TEE, '2026-11-25', '2026-11-27').summe, 4);
+pruefe('Auswertung über einen leeren Zeitraum',
+  auswertung(woche, TEE, '2026-10-01', '2026-10-07'), { tage: 7, mit: 0, gruen: 0, rot: 0, summe: 0 });
+
+pruefe('Serie: heute leer bricht nicht – gestern grün zählt', serien(woche, SPORT_F, heute), { aktuell: 1, laengste: 2 });
+pruefe('Serie Ja/Nein: nach dem roten Tag neu gezählt', serien(woche, ABENDS, heute), { aktuell: 3, laengste: 3 });
+pruefe('Serie: ein roter Eintrag heute setzt sie auf 0',
+  serien(setzeFeld(woche, heute, 'abends', true), ABENDS, heute), { aktuell: 0, laengste: 3 });
+pruefe('Serie: ein grüner Eintrag heute zählt mit',
+  serien(setzeFeld(woche, heute, 'abends', false), ABENDS, heute), { aktuell: 4, laengste: 4 });
+pruefe('Serie: ein Tag ohne Eintrag unterbricht (27.11. bei Sport)', serien(woche, SPORT_F, '2026-11-26'), { aktuell: 2, laengste: 2 });
+pruefe('Serie zählt Vorgemerktes nicht', serien(woche, SPORT_F, heute).laengste, 2);
+pruefe('Serie ohne Einträge', serien(leer(), SPORT_F, heute), { aktuell: 0, laengste: 0 });
+
+const tageweise = verlauf(woche, TEE, '2026-11-23', heute);
+pruefe('Verlauf bis 31 Tage: ein Stück je Tag', [tageweise.schritt, tageweise.stuecke.map((x) => x.summe)], ['tag', [2, 0, 1, 0, 3, 0, 0]]);
+const monatsweise = verlauf(woche, TEE, '2026-09-15', heute);
+pruefe('Verlauf länger: Kalendermonate, der erste und letzte angeschnitten',
+  [monatsweise.schritt, monatsweise.stuecke],
+  ['monat', [
+    { von: '2026-09-15', bis: '2026-09-30', summe: 0 },
+    { von: '2026-10-01', bis: '2026-10-31', summe: 0 },
+    { von: '2026-11-01', bis: '2026-11-29', summe: 6 },
+  ]]);
+pruefe('Verlauf über zwölf Monate hat zwölf Stücke', verlauf(woche, TEE, '2025-12-01', heute).stuecke.length, 12);
+const jahresweise = verlauf(woche, TEE, '2023-06-01', heute);
+pruefe('Verlauf über Jahre: Kalenderjahre', [jahresweise.schritt, jahresweise.stuecke.map((x) => [x.von.slice(0, 4), x.summe])],
+  ['jahr', [['2023', 0], ['2024', 0], ['2025', 0], ['2026', 6]]]);
+pruefe('Verlauf: die Stücke ergeben zusammen die Summe der Auswertung',
+  monatsweise.stuecke.reduce((n, x) => n + x.summe, 0), auswertung(woche, TEE, '2026-09-15', heute).summe);
 
 // ---- Ganzes
 pruefe('ersterTag ohne Einträge', ersterTag(leer()), null);

@@ -4,6 +4,9 @@ Eine laufende Tabelle fürs iPhone: eine Zeile je Tag, oben die Vergangenheit,
 nach unten geht es in die Zukunft. Läuft als Web-App vom Home-Bildschirm,
 ohne Netz und ohne Konto.
 
+Unten drei Reiter: die **Tabelle**, die **Statistik** dazu und die
+**Einstellungen** (Spalten, Sicherung, Bedienung).
+
 **Die Spalten legt man in der App an** – bis zu sechs, in drei Arten:
 
 | Art | Wofür | Bedienung |
@@ -15,7 +18,7 @@ ohne Netz und ohne Konto.
 Beim Öffnen steht heute in der Mitte. Jede Zeile lässt sich ausfüllen, auch
 nachträglich oder im Voraus.
 
-**Farben stellt man je Spalte ein** (drei Punkte → auf die Spalte tippen).
+**Farben stellt man je Spalte ein** (Einstellungen → auf die Spalte tippen).
 Grün heißt gut, rot nicht gut – was davon was ist, hängt an der Spalte:
 
 | Art | Einstellung | Wirkung |
@@ -26,6 +29,24 @@ Grün heißt gut, rot nicht gut – was davon was ist, hängt an der Spalte:
 
 Dasselbe „nein" ist so in einer Spalte die gute Nachricht und in der anderen
 die schlechte. Leere Zellen haben nie eine Farbe.
+
+Grün und Rot sind bei Rot-Grün-Schwäche schwer auseinanderzuhalten. Die Farbe
+steht deshalb nirgends allein: in der Tabelle steht der Eintrag in der Zelle,
+in der Statistik der Name mit Zahl neben jedem Balkenstück.
+
+**Die Statistik** rechnet über vier Wochen, zwölf Monate oder alles – immer
+bis heute; was für die Zukunft vorgemerkt ist, zählt nicht mit. Je Spalte ein
+Abschnitt, in der Form, die zu ihrer Art passt:
+
+| Spalte | Was dasteht |
+|---|---|
+| mit Farben (Auswahl oder Ja / Nein) | Wie viele Tage gut, nicht gut und offen waren, als geteilter Balken mit Zahlen. Dazu die Serie guter Tage: die laufende und die längste |
+| Auswahl | Was wie oft dastand, als Rangliste |
+| Ja / Nein ohne Farben | Wie oft ja, nein, offen |
+| Zähler | Summe, an wie vielen Tagen, Schnitt je Woche. Der Verlauf als Säulen: je Tag, je Monat oder je Jahr, je nach Länge des Zeitraums. Antippen zeigt die Zahl |
+
+Eine Serie reißt an einem Tag ohne Eintrag – was nicht dasteht, ist nicht
+belegt. Der heutige Tag unterbricht sie nicht, solange er noch leer ist.
 
 Keine Abhängigkeiten, kein Build-Schritt: was im Repository liegt, ist die App.
 
@@ -65,7 +86,7 @@ Nur im Speicher der App auf dem Gerät (`localStorage`, Schlüssel
 `strichliste.v1`). Es gibt keinen Server und keinen Abgleich zwischen Geräten.
 
 Das heißt auch: Wird die App vom Home-Bildschirm gelöscht, sind Spalten und
-Einträge weg. Dagegen gibt es hinter dem Knopf mit den drei Punkten eine
+Einträge weg. Dagegen gibt es in den Einstellungen eine
 **Sicherung**: eine Datei zum Ablegen in „Dateien" und zum Wiedereinlesen –
 auch auf einem neuen iPhone. Ab und zu eine Sicherung zu speichern ist der
 einzige Schutz, den es gibt. Die Datei enthält alles im Klartext; sie gehört
@@ -99,8 +120,8 @@ ein paar Sekunden offen lassen, schließen, wieder öffnen.
 
 | Datei | Wofür |
 |---|---|
-| `logik.js` | **Rechnen.** Was in eine Zelle darf, Vorschläge, Spalten anlegen und ändern, Sicherung prüfen. Reine Funktionen, geprüft in `test/logik.mjs` |
-| `app.js` | **Zeigen.** Die Tabelle, die Auswahl-Dialoge, die Seite mit Spalten, Sicherung und Bedienung |
+| `logik.js` | **Rechnen.** Was in eine Zelle darf, Vorschläge, Farben, Spalten anlegen und ändern, die Zahlen der Statistik, Sicherung prüfen. Reine Funktionen, geprüft in `test/logik.mjs` |
+| `app.js` | **Zeigen.** Die Tabelle, die Auswahl-Dialoge, die Statistik, die Einstellungen |
 | `stil.css` | Aussehen. Alle Farben und Maße als Tokens oben, hell und dunkel |
 | `index.html` | Der Rahmen und was Safari für „Zum Home-Bildschirm" braucht |
 | `sw.js` | Service Worker: hält die Dateien der App für den Start ohne Netz |
@@ -127,6 +148,4 @@ kein SVG.
 
 - **Erinnerungen.** Eine Web-App kann auf dem iPhone keine Mitteilung zu einer
   festen Uhrzeit auslösen, ohne dass ein Server sie schickt.
-- **Auswertungen** (Serien, Summen je Monat). Die Tabelle selbst ist der
-  Verlauf.
 - **Abgleich zwischen Geräten.** Bräuchte einen Server und ein Konto.

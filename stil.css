@@ -17,6 +17,7 @@
   --grund: #eef1f6;
   --blatt: #ffffff;      /* die Zeile von heute, Dialoge */
   --blatt-2: #f4f6fa;
+  --erhaben: #ffffff;    /* das Gewählte in einer Auswahl-Leiste: hebt sich ab */
   --linie: #dbe0e9;      /* zwischen Tagen */
   --blass: #c3cad6;      /* zwischen Wochen, Leerstellen */
   --tinte: #131722;
@@ -28,14 +29,21 @@
   --acc: #2447c9;
   --auf-acc: #ffffff;
   /* Grün und Rot heißen »gut« und »nicht gut« — was davon was ist, stellt
-     man je Spalte ein. Je drei Töne: kräftig für das Feld um eine Zahl
-     (4,9:1 und 5,4:1 mit dem Text darauf), blass als Tönung einer ganzen
-     Zelle, tief für Text auf dieser Tönung (5,5:1 und 6,2:1). */
-  --gruen: #18804a;
+     man je Spalte ein. Je drei Töne: kräftig für das Feld um eine Zahl und
+     für Balken (5,4:1 und 5,0:1 mit dem Text darauf), blass als Tönung
+     einer ganzen Zelle, tief für Text auf dieser Tönung (5,5:1 und 6,2:1).
+
+     Die kräftigen Töne sind so gewählt, dass sie auch bei Rot-Grün-Schwäche
+     möglichst weit auseinanderliegen (gemessen: 7,1 hell, 12,5 dunkel; ab 8
+     gilt ein Paar als sicher). Hell reicht es nicht ganz, solange Grün grün
+     und Rot rot bleiben soll — deshalb steht die Farbe nirgends allein:
+     in der Tabelle steht der Eintrag in der Zelle, in der Statistik der
+     Name mit Zahl neben jedem Balkenstück. */
+  --gruen: #167a47;
   --auf-gruen: #ffffff;
   --gruen-blass: #d9efe1;
   --gruen-tief: #136b3d;
-  --rot: #c0392b;
+  --rot: #c83d2e;
   --auf-rot: #ffffff;
   --rot-blass: #f8dfdb;
   --rot-tief: #9c2a22;
@@ -51,6 +59,7 @@
   /* Höhen der festen Kopfleiste; die Spaltentitel hängen direkt darunter. */
   --leiste: 52px;
   --zeile: 44px;         /* Apples Mindestmaß für alles, was man antippt */
+  --reiter: 56px;        /* die Reiterleiste unten, ohne den Home-Balken */
 }
 
 @media (prefers-color-scheme: dark) {
@@ -58,6 +67,7 @@
     --grund: #0c0f15;
     --blatt: #1a202c;
     --blatt-2: #1d2330;
+    --erhaben: #2e3749;
     --linie: #232a37;
     --blass: #3a4354;
     --tinte: #eef1f6;
@@ -65,11 +75,11 @@
     --tinte-3: #78818f;
     --acc: #86a2ff;
     --auf-acc: #0c0f15;
-    --gruen: #4fb477;
+    --gruen: #62c58a;
     --auf-gruen: #0c0f15;
     --gruen-blass: #173322;
     --gruen-tief: #86d9a6;
-    --rot: #e0685c;
+    --rot: #d9534a;
     --auf-rot: #0c0f15;
     --rot-blass: #3d201d;
     --rot-tief: #f29b91;
@@ -84,6 +94,7 @@
   --grund: #0c0f15;
   --blatt: #1a202c;
   --blatt-2: #1d2330;
+  --erhaben: #2e3749;
   --linie: #232a37;
   --blass: #3a4354;
   --tinte: #eef1f6;
@@ -91,11 +102,11 @@
   --tinte-3: #78818f;
   --acc: #86a2ff;
   --auf-acc: #0c0f15;
-  --gruen: #4fb477;
+  --gruen: #62c58a;
   --auf-gruen: #0c0f15;
   --gruen-blass: #173322;
   --gruen-tief: #86d9a6;
-  --rot: #e0685c;
+  --rot: #d9534a;
   --auf-rot: #0c0f15;
   --rot-blass: #3d201d;
   --rot-tief: #f29b91;
@@ -161,7 +172,8 @@ svg { display: block; }
   margin-inline: auto;
   padding-left: max(16px, env(safe-area-inset-left, 0px));
   padding-right: max(16px, env(safe-area-inset-right, 0px));
-  padding-block: 0 calc(28px + env(safe-area-inset-bottom, 0px));
+  /* Unten Platz für die feste Reiterleiste samt Home-Balken. */
+  padding-block: 0 calc(28px + var(--reiter) + env(safe-area-inset-bottom, 0px));
 }
 
 /* ---------------------------------------------------------------- Tabelle */
@@ -490,7 +502,9 @@ input::placeholder { color: var(--tinte-3); }
 
 .wahl.zwei { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .wahl button { height: 40px; border-radius: 9px; font-size: 15px; font-weight: 600; color: var(--tinte-2); }
-.wahl .gewaehlt { background: var(--blatt); color: var(--tinte); box-shadow: 0 1px 2px var(--blass); }
+/* Eigener Ton statt --blatt: im Dunkeln ist --blatt dunkler als die Leiste,
+   das Gewählte sähe eingedrückt aus statt hervorgehoben. */
+.wahl .gewaehlt { background: var(--erhaben); color: var(--tinte); box-shadow: 0 1px 2px var(--blass); }
 
 .festeart { font-weight: 600; }
 .fehler { font-size: 15px; font-weight: 600; color: var(--messing); }
@@ -507,8 +521,6 @@ input::placeholder { color: var(--tinte-3); }
 
 .gefahr .knoepfe { align-self: stretch; }
 .gefahr > .flach { padding-left: 0; }
-
-.kopf { display: flex; align-items: center; gap: 12px; }
 
 h1 { font: 700 26px/1.15 var(--rund); letter-spacing: -0.01em; }
 
@@ -536,9 +548,10 @@ h1 { font: 700 26px/1.15 var(--rund); letter-spacing: -0.01em; }
 
 .warnung {
   position: fixed;
-  inset: auto 0 0;
+  /* Über der Reiterleiste, nicht darauf: die muss bedienbar bleiben. */
+  inset: auto 0 calc(var(--reiter) + env(safe-area-inset-bottom, 0px));
   z-index: 20;
-  padding: 10px max(16px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px));
   background: var(--messing-blass);
   font-size: 14px;
   font-weight: 600;
@@ -547,6 +560,117 @@ h1 { font: 700 26px/1.15 var(--rund); letter-spacing: -0.01em; }
 
 /* Sehr schmale Geräte (iPhone SE der ersten Generation, Anzeigezoom): alles
    eine Spur enger, damit Ort und Sport noch lesbar bleiben. */
+/* ---------------------------------------------------------------- Statistik */
+
+.block-kopf { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+
+/* Kennzahlen: die Zahl groß, ihre Bezeichnung klein darüber. Keine
+   Tabellenziffern — in dieser Größe stünden die Ziffern sonst zu weit. */
+.kacheln { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.kacheln dt { font-size: 13px; color: var(--tinte-2); }
+.kacheln dd { font: 700 21px/1.25 var(--rund); }
+.kacheln small { font: 400 13px var(--schrift); color: var(--tinte-2); }
+
+/* Ein Ganzes, geteilt: dünn, runde Enden, zwischen den Teilen zwei Punkte
+   Grund statt einer Linie. Text trägt der Balken keinen — die Zahlen stehen
+   in der Liste darunter. */
+.teile { display: flex; gap: 2px; height: 8px; overflow: hidden; border-radius: 4px; }
+.teile i { min-width: 2px; }
+
+.t-gruen { background: var(--gruen); }
+.t-rot { background: var(--rot); }
+.t-offen { background: var(--blass); }
+/* Ja und nein ohne Wertung: zwei Töne, die nichts behaupten. */
+.t-eins { background: var(--acc); }
+.t-zwei { background: var(--tinte-3); }
+
+.legende { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; font-size: 14px; color: var(--tinte-2); list-style: none; }
+.legende li { display: flex; align-items: center; gap: 6px; }
+.legende i { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+.legende b { font-weight: 700; color: var(--tinte); }
+
+/* Rangliste: Name, Balken, Zahl. Alle Balken beginnen auf einer Linie. */
+.rang { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; font-size: 15px; list-style: none; }
+.rang li { display: grid; grid-template-columns: minmax(0, 5.5rem) minmax(0, 1fr) 2.2ch; align-items: center; gap: 10px; }
+.rang-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rang-balken { display: block; height: 10px; }
+/* Am Anfang gerade, am Ende rund: der Balken wächst von der Linie weg. */
+.rang-balken i { display: block; min-width: 3px; height: 100%; border-radius: 0 4px 4px 0; background: var(--acc); }
+.rang-zahl { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.rang .rang-rest { display: block; font-size: 13px; color: var(--tinte-2); }
+
+/* Säulen: der Verlauf eines Zählers. */
+.saeulen { display: flex; flex-direction: column; gap: 4px; margin: 0; }
+
+.ablesung { font-size: 14px; color: var(--tinte-2); }
+.ablesung b { font: 700 17px var(--rund); color: var(--tinte); }
+
+.flaeche {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--anzahl), minmax(0, 1fr));
+  column-gap: 2px;
+  height: 96px;
+  margin-top: 14px;
+  /* Oben die Linie des höchsten Werts, unten die Grundlinie — beide dünn
+     und durchgezogen; sie sollen ordnen, nicht auffallen. */
+  border-block: 1px solid var(--linie);
+  border-bottom-color: var(--blass);
+  /* Waagerechtes Wischen wählt Säulen, senkrechtes rollt weiter die Seite. */
+  touch-action: pan-y;
+  cursor: pointer;
+  --saeule: var(--acc);
+}
+
+.flaeche.s-gruen { --saeule: var(--gruen); }
+.flaeche.s-rot { --saeule: var(--rot); }
+
+/* Der höchste Wert steht an seiner Linie. */
+.hoechst { position: absolute; top: -17px; left: 0; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--tinte-3); }
+
+.saeule { position: relative; display: flex; align-items: flex-end; justify-content: center; min-width: 0; }
+/* Höchstens 24 Punkte breit, oben rund, unten gerade auf der Grundlinie. */
+.saeule i { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--saeule); }
+/* Die angetippte Säule: eine Marke unter der Grundlinie und ein Hauch Grund
+   über die ganze Höhe, damit auch eine Säule ohne Wert zu finden ist. */
+.saeule.an { background: var(--blatt-2); }
+.saeule.an::after { content: ""; position: absolute; inset: auto 0 -4px; height: 3px; border-radius: 2px; background: var(--tinte); }
+
+.achse { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--tinte-3); }
+.achse.je { display: grid; grid-template-columns: repeat(var(--anzahl), minmax(0, 1fr)); column-gap: 2px; text-align: center; }
+
+/* Für Vorleseprogramme da, für das Auge nicht. */
+.nur-vorlesen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------------------------------------------------------------- Reiter */
+
+.reiter {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 5;
+  padding: 0 max(16px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(16px, env(safe-area-inset-left, 0px));
+  border-top: 1px solid var(--linie);
+  background: var(--blatt);
+}
+
+.reiter > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 34rem; height: var(--reiter); margin-inline: auto; }
+
+.reiter button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--tinte-3);
+}
+
+.reiter svg { width: 24px; height: 24px; }
+.reiter .aktiv { color: var(--acc); }
+.reiter button:focus-visible { outline-offset: -3px; }
+
 @media (max-width: 22.5rem) {
   .tabelle { font-size: 14px; }
   .c-tag { width: 74px; }

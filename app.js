@@ -4,8 +4,10 @@
 // laufende Tabelle: oben die Vergangenheit, nach unten geht es in die
 // Zukunft, eine Zeile je Tag. Beim Öffnen steht heute in der Mitte.
 //
-// Welche Spalten die Tabelle hat, legt man in der App an (drei Punkte oben
-// rechts). Eingetragen wird in der Zelle selbst, mit so wenig Tipps wie
+// Unten drei Reiter: die Tabelle, die Statistik dazu und die Einstellungen
+// (Spalten, Sicherung, Bedienung).
+//
+// Welche Spalten die Tabelle hat, legt man in den Einstellungen an. Eingetragen wird in der Zelle selbst, mit so wenig Tipps wie
 // möglich — je nach Art der Spalte:
 //   Auswahl   — Tipp öffnet die Auswahl mit dem, was schon einmal dastand
 //   Ja / Nein — Tipp wechselt ja, nein, leer
@@ -21,7 +23,7 @@ import {
   HOECHSTENS_SPALTEN, tagKey, tagDatum, tagPlus, tageZwischen, tageReihe, feld,
   setzeFeld, naechstesJaNein, vorschlaege, angleichen, farbeVon, neueSpaltenId,
   speichereSpalte, entferneSpalte, verschiebeSpalte, ersterTag, leereDaten,
-  pruefeDaten, zaehleTage,
+  pruefeDaten, zaehleTage, zeitraum, wertet, auswertung, serien, verlauf,
 } from './logik.js';
 import { beispielDaten } from './beispiel.js';
 
@@ -74,7 +76,9 @@ function speichern() {
 
 const z = {
   daten: laden(),
-  ansicht: 'tabelle',  // tabelle | mehr
+  ansicht: 'tabelle',  // tabelle | statistik | mehr (die Einstellungen)
+  zeitraum: 'wochen',  // worüber die Statistik rechnet: wochen | jahr | alles
+  gewaehlt: {},        // je Zähler-Spalte: welche Säule im Verlauf angetippt ist
   zurueck: 0,          // so viele Tage vor heute beginnt die Tabelle
   voraus: 14,          // so viele Tage nach heute endet sie
   gezeichnetAm: null,  // an welchem Tag zuletzt gezeichnet wurde
@@ -121,10 +125,11 @@ function h(name, eigenschaften = {}, ...kinder) {
 
 const strich = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const BILD = {
-  links: strich('M14.5 6l-6 6 6 6'),
   hoch: strich('M6 14.5l6-6 6 6'),
   runter: strich('M6 9.5l6 6 6-6'),
-  mehr: strich('M5.5 12h.01M12 12h.01M18.5 12h.01'),
+  tabelle: strich('M4.5 5.5h15v13h-15zM4.5 10h15M4.5 14.3h15M9.5 5.5v13'),
+  statistik: strich('M6 18.5v-6M12 18.5v-13M18 18.5v-9'),
+  einstellungen: strich('M4.5 8h9.5M18 8h1.5M4.5 16h1.5M10 16h9.5M16 5.8v4.4M8 13.8v4.4'),
 };
 
 const knopf = (bild, name, eigenschaften = {}) => h('button', {
@@ -314,10 +319,15 @@ function waehleZahl(s, tag) {
 
 // ---------------------------------------------------------------- Tabelle
 
-function geheZuMehr() {
-  z.ansicht = 'mehr';
+// Wechselt den Reiter. Die Tabelle öffnet immer bei heute, alles andere oben.
+function geheZu(ansicht) {
+  z.ansicht = ansicht;
+  z.formular = null;
+  z.meldung = null;
+  z.einlesen = null;
   zeichne();
-  window.scrollTo(0, 0);
+  if (ansicht === 'tabelle') zeigeHeute(false);
+  else window.scrollTo(0, 0);
 }
 
 // Der erste Start: ohne Spalten gibt es keine Tabelle zu zeigen.
@@ -328,7 +338,7 @@ function ansichtAnfang() {
     h('div', { class: 'stapel' },
       h('button', { type: 'button', class: 'haupt', onclick: () => oeffneFormular(null) }, 'Erste Spalte anlegen'),
       // Der Weg für ein neues iPhone: nichts anlegen, die Sicherung einlesen.
-      !BEISPIEL && h('button', { type: 'button', class: 'flach', onclick: geheZuMehr }, 'Sicherung einlesen')));
+      !BEISPIEL && h('button', { type: 'button', class: 'flach', onclick: () => geheZu('mehr') }, 'Sicherung einlesen')));
 }
 
 function ansichtTabelle(heute) {
@@ -347,8 +357,7 @@ function ansichtTabelle(heute) {
           h('span', { id: 'monat-jetzt', class: 'monat-jetzt' }, monatLang.format(tagDatum(heute))),
           // Kurz gehalten: daneben muss »September 2026« ganz Platz haben.
           BEISPIEL && h('span', { class: 'probe' }, 'Beispiel'),
-          h('button', { type: 'button', class: 'flach klein', onclick: () => zeigeHeute(true) }, 'Heute'),
-          knopf('mehr', 'Spalten und Sicherung', { onclick: geheZuMehr })))),
+          h('button', { type: 'button', class: 'flach klein', onclick: () => zeigeHeute(true) }, 'Heute')))),
     h('tr', { class: 'titel' },
       h('th', { scope: 'col' }, 'Tag'),
       spalten.map((s) => h('th', {
@@ -640,17 +649,8 @@ function abschnittSicherung() {
 }
 
 function ansichtMehr() {
-  const zurueck = () => {
-    z.ansicht = 'tabelle';
-    z.meldung = null;
-    z.einlesen = null;
-    zeichne();
-    zeigeHeute(false);
-  };
   return h('main', { class: 'rahmen seite' },
-    h('header', { class: 'kopf' },
-      knopf('links', 'Zurück zur Tabelle', { onclick: zurueck }),
-      h('h1', {}, 'Strichliste')),
+    h('h1', {}, 'Einstellungen'),
     z.meldung && h('p', { class: 'hinweis', role: 'status' }, z.meldung),
     abschnittSpalten(),
     abschnittSicherung(),
@@ -659,12 +659,207 @@ function ansichtMehr() {
       h('dl', { class: 'hilfe' },
         ['auswahl', 'janein', 'zaehler'].map((a) => [h('dt', {}, ART[a].name), h('dd', {}, ART[a].sagt)]),
         h('dt', {}, 'Farben'),
-        h('dd', {}, 'Stellst du je Spalte ein: oben auf die Spalte tippen. Grün heißt gut, rot nicht gut – was davon was ist, bestimmst du.'),
+        h('dd', {}, 'Stellst du je Spalte ein: oben auf die Spalte tippen. Grün heißt gut, rot nicht gut – was davon was ist, bestimmst du. Danach richtet sich auch die Statistik.'),
         h('dt', {}, 'Andere Tage'),
         h('dd', {}, 'Nach oben geht es in die Vergangenheit, nach unten in die Zukunft. Jede Zeile lässt sich ausfüllen, auch im Voraus.'))));
 }
 
+// ---------------------------------------------------------------- Statistik
+//
+// Je Spalte ein Abschnitt, in der Form, die zu ihrer Art passt:
+//   wertende Spalte (Farben eingestellt) — ein dünner geteilter Balken gut /
+//     nicht gut / offen mit den Zahlen daneben, dazu die Serien guter Tage
+//   Auswahl — was wie oft dastand, als Rangliste mit Balken auf einer Linie
+//   Zähler  — Summe und Schnitt als Zahlen, der Verlauf als Säulen
+// Eine Torte kommt nicht vor: nahe beieinander liegende Anteile liest man an
+// Längen genauer ab als an Winkeln.
+
+const ZEITRAUM = { wochen: '4 Wochen', jahr: '12 Monate', alles: 'Alles' };
+// Eigene Kürzel statt der amtlichen (»Sept.«, »März«, »Juni«): unter eine
+// Säule passen drei Buchstaben, nicht fünf.
+const MONAT = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+const tagKurz = (tag) => { const d = tagDatum(tag); return `${d.getDate()}.${d.getMonth() + 1}.`; };
+const tagGanz = (tag) => { const d = tagDatum(tag); return `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`; };
+const kommazahl = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
+
+// Kennzahlen: Bezeichnung, Zahl und — klein dahinter — ihre Einheit. Die
+// Einheit klein, damit »42 von 364« nicht breiter wird als seine Kachel.
+const kacheln = (paare) => h('dl', { class: 'kacheln' },
+  paare.map(([name, wert, einheit]) => h('div', {},
+    h('dt', {}, name),
+    h('dd', {}, wert, einheit && h('small', {}, ` ${einheit}`)))));
+const tageKachel = (name, n) => [name, String(n), n === 1 ? 'Tag' : 'Tage'];
+
+// Ein Ganzes in Teile geteilt: der dünne Balken zeigt das Verhältnis, die
+// Liste darunter nennt jeden Teil mit Namen und Zahl. Die Farbe steht nie
+// allein — Grün und Rot hält nicht jeder auseinander.
+function geteilt(stuecke) {
+  return [
+    h('div', { class: 'teile', role: 'img', 'aria-label': stuecke.map((t) => `${t.name} ${t.anzahl}`).join(', ') },
+      stuecke.filter((t) => t.anzahl > 0).map((t) => h('i', { class: t.klasse, style: `flex-grow:${t.anzahl}` }))),
+    h('ul', { class: 'legende' },
+      stuecke.map((t) => h('li', {}, h('i', { class: t.klasse }), `${t.name} `, h('b', {}, String(t.anzahl))))),
+  ];
+}
+
+// Was in einer Auswahl wie oft dastand. Alle Balken in einer Farbe und am
+// längsten gemessen: so vergleicht man Längen, nicht Farbtöne.
+function rangliste(werte) {
+  const laengster = werte[0].anzahl;
+  const rest = werte.slice(6);
+  return h('ul', { class: 'rang' },
+    werte.slice(0, 6).map((w) => h('li', {},
+      h('span', { class: 'rang-name' }, w.wert),
+      h('span', { class: 'rang-balken', 'aria-hidden': 'true' }, h('i', { style: `width:${(w.anzahl / laengster) * 100}%` })),
+      h('span', { class: 'rang-zahl' }, String(w.anzahl)))),
+    rest.length > 0 && h('li', { class: 'rang-rest' },
+      `und ${mehrzahl(rest.length, 'weiterer Eintrag', 'weitere Einträge')} an zusammen ${mehrzahl(rest.reduce((n, w) => n + w.anzahl, 0), 'Tag', 'Tagen')}`));
+}
+
+// Der Verlauf eines Zählers als Säulen. Eine Säule ist angetippt (anfangs
+// die letzte); ihre Zahl steht darüber. So ist jeder Wert ablesbar, ohne
+// dass über jeder Säule eine Zahl stehen müsste.
+function saeulen(s, lauf) {
+  const { schritt, stuecke } = lauf;
+  const hoechst = Math.max(1, ...stuecke.map((x) => x.summe));
+  const wann = (st) => {
+    if (schritt === 'tag') return `am ${WOCHENTAG[tagDatum(st.von).getDay()]}, ${tagKurz(st.von)}`;
+    if (schritt === 'monat') return `im ${monatLang.format(tagDatum(st.von))}`;
+    return `im Jahr ${st.von.slice(0, 4)}`;
+  };
+  const kurz = (st) => {
+    if (schritt === 'tag') return tagKurz(st.von);
+    if (schritt === 'jahr') return st.von.slice(0, 4);
+    const monat = MONAT[Number(st.von.slice(5, 7)) - 1];
+    // Über mehr als ein Jahr hinweg gehört das Jahr dazu.
+    return stuecke.length > 12 ? `${monat} ${st.von.slice(2, 4)}` : monat;
+  };
+
+  const ablesung = h('p', { class: 'ablesung' });
+  const marken = stuecke.map((st) => h('span', { class: 'saeule' },
+    st.summe > 0 && h('i', { style: `height:${(st.summe / hoechst) * 100}%` })));
+  let an = Math.min(z.gewaehlt[s.id] ?? stuecke.length - 1, stuecke.length - 1);
+  const zeige = (i) => {
+    an = Math.max(0, Math.min(stuecke.length - 1, i));
+    z.gewaehlt[s.id] = an;
+    marken.forEach((m, k) => m.classList.toggle('an', k === an));
+    ablesung.replaceChildren(h('b', {}, String(stuecke[an].summe)), ` ${wann(stuecke[an])}`);
+  };
+
+  // Farbe wie in der Tabelle: die Zahl dort und die Säule hier sind dasselbe.
+  const ton = s.farbe === 'rot' ? ' s-rot' : s.farbe === 'ohne' ? '' : ' s-gruen';
+  const flaeche = h('div', {
+    class: `flaeche${ton}`, tabindex: 0, role: 'group', style: `--anzahl:${stuecke.length}`,
+    'aria-label': `Verlauf ${s.titel}. Pfeiltasten wählen eine Säule.`,
+  }, h('span', { class: 'hoechst', 'aria-hidden': 'true' }, String(hoechst)), marken);
+  // Die ganze Fläche hört zu, nicht die einzelne Säule: eine Tagessäule ist
+  // keine zehn Punkte breit, die trifft kein Daumen.
+  const vomZeiger = (e) => {
+    const r = flaeche.getBoundingClientRect();
+    zeige(Math.floor(((e.clientX - r.left) / r.width) * stuecke.length));
+  };
+  flaeche.addEventListener('pointerdown', vomZeiger);
+  flaeche.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' || e.buttons) vomZeiger(e); });
+  flaeche.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    zeige(an + (e.key === 'ArrowLeft' ? -1 : 1));
+  });
+  zeige(an);
+
+  // Unter jeder Säule ihr Name, solange es höchstens zwölf sind; sonst nur
+  // Anfang, Mitte und Ende.
+  const alle = stuecke.length <= 12;
+  const achse = h('div', { class: alle ? 'achse je' : 'achse', style: `--anzahl:${stuecke.length}`, 'aria-hidden': 'true' },
+    (alle ? stuecke : [stuecke[0], stuecke[Math.floor(stuecke.length / 2)], stuecke[stuecke.length - 1]])
+      .map((st) => h('span', {}, kurz(st))));
+
+  // Dieselben Zahlen als Tabelle für alle, die die Säulen nicht sehen.
+  const tabelle = h('table', { class: 'nur-vorlesen' },
+    h('caption', {}, `Verlauf ${s.titel}`),
+    h('tbody', {}, stuecke.map((st) => h('tr', {}, h('th', { scope: 'row' }, wann(st)), h('td', {}, String(st.summe))))));
+
+  return h('figure', { class: 'saeulen' }, ablesung, flaeche, achse, tabelle);
+}
+
+function abschnittStatistik(s, von, bis, heute) {
+  const a = auswertung(z.daten, s, von, bis);
+  const offen = a.tage - a.mit;
+  const inhalt = [];
+
+  if (s.art === 'zaehler') {
+    inhalt.push(kacheln([
+      ['Summe', String(a.summe)],
+      ['An Tagen', String(a.mit), `von ${a.tage}`],
+      // Auf sieben Tage gerechnet, damit sich Zeiträume vergleichen lassen.
+      ['Je Woche', kommazahl.format(a.summe / (a.tage / 7))],
+    ]));
+    if (a.mit) inhalt.push(saeulen(s, verlauf(z.daten, s, von, bis)));
+  } else if (wertet(s)) {
+    // Die Teile heißen, wie sie in der Tabelle stehen: bei Ja/Nein »ja« und
+    // »nein«, bei einer Auswahl mit einem einzigen roten Wort dieses Wort.
+    const gut = s.art === 'janein' ? s.gut : 'gut';
+    const nicht = s.art === 'janein' ? (s.gut === 'ja' ? 'nein' : 'ja') : (s.rot.length === 1 ? s.rot[0] : 'nicht gut');
+    const lauf = serien(z.daten, s, heute);
+    inhalt.push(geteilt([
+      { klasse: 't-gruen', name: gut, anzahl: a.gruen },
+      { klasse: 't-rot', name: nicht, anzahl: a.rot },
+      { klasse: 't-offen', name: 'offen', anzahl: offen },
+    ]));
+    inhalt.push(kacheln([
+      tageKachel('Serie jetzt', lauf.aktuell),
+      tageKachel('Längste Serie', lauf.laengste),
+      a.mit ? ['Anteil grün', String(Math.round((a.gruen / a.mit) * 100)), '%'] : ['Anteil grün', '–'],
+    ]));
+  } else if (s.art === 'janein') {
+    inhalt.push(geteilt([
+      { klasse: 't-eins', name: 'ja', anzahl: a.ja },
+      { klasse: 't-zwei', name: 'nein', anzahl: a.nein },
+      { klasse: 't-offen', name: 'offen', anzahl: offen },
+    ]));
+  }
+  if (s.art === 'auswahl' && a.werte.length) inhalt.push(rangliste(a.werte));
+
+  return h('section', { class: 'abschnitt' },
+    h('div', { class: 'block-kopf' },
+      h('h2', {}, s.titel),
+      s.art !== 'zaehler' && h('span', { class: 'leise' }, `${a.mit} von ${mehrzahl(a.tage, 'Tag', 'Tagen')} eingetragen`)),
+    a.mit === 0 ? h('p', { class: 'leise' }, 'Keine Einträge in diesem Zeitraum.') : inhalt);
+}
+
+function ansichtStatistik(heute) {
+  const spalten = z.daten.spalten;
+  const { von, bis } = zeitraum(z.daten, heute, z.zeitraum);
+  const tage = tageZwischen(von, bis) + 1;
+  return h('main', { class: 'rahmen seite' },
+    h('div', { class: 'block-kopf' },
+      h('h1', {}, 'Statistik'),
+      BEISPIEL && h('span', { class: 'probe' }, 'Beispiel')),
+    // Ein Filter über allem, was er betrifft: jeder Abschnitt rechnet über
+    // denselben Zeitraum, so passen die Zahlen zueinander.
+    h('div', { class: 'wahl', role: 'group', 'aria-label': 'Zeitraum' },
+      Object.entries(ZEITRAUM).map(([art, name]) => h('button', {
+        type: 'button', class: z.zeitraum === art ? 'gewaehlt' : '', 'aria-pressed': String(z.zeitraum === art),
+        onclick: () => { z.zeitraum = art; z.gewaehlt = {}; zeichne(); },
+      }, name))),
+    h('p', { class: 'leise' }, `${tagGanz(von)} bis heute · ${mehrzahl(tage, 'Tag', 'Tage')}. Vorgemerktes zählt nicht mit.`),
+    spalten.length
+      ? spalten.map((s) => abschnittStatistik(s, von, bis, heute))
+      : h('p', { class: 'einstieg' }, 'Hier steht die Auswertung, sobald es Spalten gibt. Lege sie in den Einstellungen an.'));
+}
+
 // ---------------------------------------------------------------- Rahmen
+
+// Die Reiterleiste unten. Sie fehlt nur, solange ein Formular offen ist:
+// dort gibt es genau zwei Wege hinaus, Speichern und Abbrechen.
+function reiter() {
+  const eintrag = (ansicht, name) => h('button', {
+    type: 'button', class: z.ansicht === ansicht ? 'aktiv' : '', 'aria-current': z.ansicht === ansicht ? 'page' : null,
+    onclick: () => geheZu(ansicht),
+  }, h('span', { html: BILD[ansicht === 'mehr' ? 'einstellungen' : ansicht], 'aria-hidden': 'true' }), name);
+  return h('nav', { class: 'reiter', 'aria-label': 'Ansichten' },
+    h('div', {}, eintrag('tabelle', 'Tabelle'), eintrag('statistik', 'Statistik'), eintrag('mehr', 'Einstellungen')));
+}
 
 function zeichne() {
   const heute = heuteKey();
@@ -672,8 +867,10 @@ function zeichne() {
   let inhalt;
   if (z.formular) inhalt = ansichtFormular();
   else if (z.ansicht === 'mehr') inhalt = ansichtMehr();
+  else if (z.ansicht === 'statistik') inhalt = ansichtStatistik(heute);
   else inhalt = ansichtTabelle(heute);
-  wurzel.replaceChildren(inhalt);
+  // Gefiltert: replaceChildren schriebe ein nacktes false als Text auf die Seite.
+  wurzel.replaceChildren(...[inhalt, !z.formular && reiter()].filter(Boolean));
   if (z.ansicht === 'tabelle') merkeMonat();
   // Den Namen nur beim Öffnen des Formulars anspringen. Bei jedem
   // Neuzeichnen spränge sonst mitten im Ausfüllen die Tastatur wieder auf.

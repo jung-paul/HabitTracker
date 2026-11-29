@@ -285,6 +285,117 @@ export function verschiebeSpalte(daten, id, richtung) {
   return { ...daten, spalten: liste };
 }
 
+// ---------------------------------------------------------------- Statistik
+
+// Die drei Zeiträume der Auswertung. Alle enden heute: was für die Zukunft
+// vorgemerkt ist, ist noch nicht geschehen und zählt nicht mit.
+//   wochen — die letzten 28 Tage (vier volle Wochen, jeder Wochentag gleich oft)
+//   jahr   — zwölf Kalendermonate, der laufende eingeschlossen
+//   alles  — ab dem ersten Eintrag
+export const ZEITRAEUME = ['wochen', 'jahr', 'alles'];
+
+export function zeitraum(daten, heute, art) {
+  if (art === 'wochen') return { von: tagPlus(heute, -27), bis: heute };
+  if (art === 'jahr') {
+    const d = tagDatum(heute);
+    return { von: tagKey(new Date(d.getFullYear(), d.getMonth() - 11, 1, 12)), bis: heute };
+  }
+  const erster = ersterTag(daten);
+  return { von: erster && erster < heute ? erster : heute, bis: heute };
+}
+
+// Ob Grün und Rot in dieser Spalte »gut« und »nicht gut« bedeuten. Nur dann
+// hat es Sinn, gute Tage zu zählen und Serien zu bilden. Beim Zähler ist die
+// Farbe bloß die Farbe der Zahl: eine Zahl ist nicht gut oder schlecht,
+// sie ist eine Menge.
+export function wertet(s) {
+  if (s.art === 'janein') return !!s.gut;
+  return s.art === 'auswahl' && !!s.farbig;
+}
+
+// Was eine Spalte in einem Zeitraum hergibt. Für jede Art:
+//   tage — Tage im Zeitraum, mit — davon mit Eintrag,
+//   gruen, rot — Tage in dieser Farbe (beide 0, wenn die Spalte nicht wertet)
+// dazu je nach Art: werte (Auswahl: was wie oft dastand, häufigstes zuerst),
+// ja und nein (Ja/Nein), summe (Zähler).
+export function auswertung(daten, s, von, bis) {
+  const a = { tage: 0, mit: 0, gruen: 0, rot: 0 };
+  if (s.art === 'janein') Object.assign(a, { ja: 0, nein: 0 });
+  if (s.art === 'zaehler') a.summe = 0;
+  const zaehlung = new Map();
+  const bewertet = wertet(s);
+  for (const tag of tageReihe(von, bis)) {
+    a.tage += 1;
+    const wert = feld(daten, tag, s.id);
+    if (wert === undefined) continue;
+    a.mit += 1;
+    if (bewertet) a[farbeVon(s, wert)] += 1;
+    if (s.art === 'janein') a[wert ? 'ja' : 'nein'] += 1;
+    else if (s.art === 'zaehler') a.summe += wert;
+    else {
+      // Groß und klein ist derselbe Eintrag, wie bei den Vorschlägen.
+      const e = zaehlung.get(klein(wert)) ?? { wert, anzahl: 0 };
+      e.wert = wert;
+      e.anzahl += 1;
+      zaehlung.set(klein(wert), e);
+    }
+  }
+  if (s.art === 'auswahl') {
+    a.werte = [...zaehlung.values()].sort((x, y) => y.anzahl - x.anzahl || x.wert.localeCompare(y.wert, 'de'));
+  }
+  return a;
+}
+
+// Serien guter Tage, für Spalten, die werten: wie viele Tage in Folge grün.
+//   aktuell  — die Serie, die bis heute reicht. Ein heute noch leerer Tag
+//              bricht sie nicht (wer abends einträgt, soll morgens nicht 0
+//              lesen) — ein roter Eintrag heute schon.
+//   laengste — die längste überhaupt, bis heute.
+// Ein Tag ohne Eintrag unterbricht: was nicht dasteht, ist nicht belegt.
+export function serien(daten, s, heute) {
+  const gut = (tag) => farbeVon(s, feld(daten, tag, s.id)) === 'gruen';
+  let tag = feld(daten, heute, s.id) === undefined ? tagPlus(heute, -1) : heute;
+  let aktuell = 0;
+  while (gut(tag)) {
+    aktuell += 1;
+    tag = tagPlus(tag, -1);
+  }
+  let laengste = 0;
+  let lauf = 0;
+  let vorher = null;
+  for (const t of Object.keys(daten.tage).sort()) {
+    if (t > heute) break;
+    if (!gut(t)) continue;
+    lauf = vorher && tagPlus(vorher, 1) === t ? lauf + 1 : 1;
+    if (lauf > laengste) laengste = lauf;
+    vorher = t;
+  }
+  return { aktuell, laengste };
+}
+
+// Der Verlauf eines Zählers: der Zeitraum in Stücke geteilt, je Stück die
+// Summe. Die Stückgröße richtet sich nach der Länge — so viele Stücke, dass
+// sie als Säulen nebeneinander auf ein iPhone passen:
+//   bis 31 Tage einzelne Tage, bis gut zwei Jahre (750 Tage) Kalendermonate,
+//   darüber Kalenderjahre.
+export function verlauf(daten, s, von, bis) {
+  const laenge = tageZwischen(von, bis) + 1;
+  const schritt = laenge <= 31 ? 'tag' : laenge <= 750 ? 'monat' : 'jahr';
+  const kuerze = { tag: 10, monat: 7, jahr: 4 }[schritt]; // JJJJ-MM-TT, JJJJ-MM, JJJJ
+  const stuecke = [];
+  for (const tag of tageReihe(von, bis)) {
+    let stueck = stuecke[stuecke.length - 1];
+    if (!stueck || stueck.von.slice(0, kuerze) !== tag.slice(0, kuerze)) {
+      stueck = { von: tag, bis: tag, summe: 0 };
+      stuecke.push(stueck);
+    }
+    stueck.bis = tag;
+    const wert = feld(daten, tag, s.id);
+    if (typeof wert === 'number') stueck.summe += wert;
+  }
+  return { schritt, stuecke };
+}
+
 // ---------------------------------------------------------------- Ganzes
 
 export function leereDaten() {
