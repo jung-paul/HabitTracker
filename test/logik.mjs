@@ -96,6 +96,21 @@ pruefe('setzeFeld richtet sich nach der Art der Spalte', setzeFeld(d, heute, 'ka
 
 pruefe('Ja/Nein: leer → ja → nein → leer',
   [naechstesJaNein(undefined), naechstesJaNein(true), naechstesJaNein(false)], [true, false, undefined]);
+pruefe('Ja/Nein mit »ja ist gut«: dieselbe Reihenfolge, die gute Antwort zuerst',
+  [naechstesJaNein(undefined, 'ja'), naechstesJaNein(true, 'ja'), naechstesJaNein(false, 'ja')], [true, false, undefined]);
+pruefe('Ja/Nein mit »nein ist gut«: leer → nein → ja → leer',
+  [naechstesJaNein(undefined, 'nein'), naechstesJaNein(false, 'nein'), naechstesJaNein(true, 'nein')], [false, true, undefined]);
+// Wer die Einstellung umstellt, während schon etwas dasteht, darf nirgends
+// hängen bleiben: von jedem Stand aus führen höchstens drei Tipps einmal herum.
+for (const gut of [undefined, 'ja', 'nein']) {
+  for (const anfang of [undefined, true, false]) {
+    const gesehen = [];
+    let wert = anfang;
+    for (let i = 0; i < 3; i += 1) { wert = naechstesJaNein(wert, gut); gesehen.push(wert); }
+    pruefe(`Ja/Nein reihum (gut: ${gut}, Anfang: ${anfang}): alle drei Stände, am Ende wieder am Anfang`,
+      [new Set(gesehen.map(String)).size, wert], [3, anfang]);
+  }
+}
 
 // ---- Vorschläge
 pruefe('leseVorschlaege trennt am Komma und stutzt', leseVorschlaege(' Laufen, Gym ,, Rad '), ['Laufen', 'Gym', 'Rad']);

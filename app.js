@@ -149,7 +149,7 @@ const mehrzahl = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
 // Die drei Arten in Worten — für das Formular und die Bedienungshilfe.
 const ART = {
   auswahl: { name: 'Auswahl', sagt: 'Text zum Auswählen, etwa ein Ort oder eine Sportart. Was du einträgst, wird beim nächsten Mal vorgeschlagen.' },
-  janein: { name: 'Ja / Nein', sagt: 'Jeder Tipp wechselt weiter: ja, nein, leer.' },
+  janein: { name: 'Ja / Nein', sagt: 'Jeder Tipp wechselt weiter: ja, nein, leer. Die gute Antwort kommt zuerst – ist „nein" gut, dann nein, ja, leer.' },
   zaehler: { name: 'Zähler', sagt: 'Zählt, wie oft. Der erste Tipp zählt 1; ein Tipp auf die Zahl ändert oder leert sie.' },
 };
 
@@ -206,7 +206,7 @@ function zelle(s, tag, istHeute) {
     const wort = farbe ? 'wert' : wert ? 'ja' : 'nein';
     return h('button', {
       type: 'button', class: `zelle mittig${getoent}`, 'data-spalte': s.id, 'aria-label': `${wo}: ${sagt}`,
-      onclick: () => aendereFeld(tag, s.id, naechstesJaNein(wert)),
+      onclick: () => aendereFeld(tag, s.id, naechstesJaNein(wert, s.gut)),
     }, wert === undefined ? offen : h('span', { class: wort }, sagt));
   }
 
@@ -504,8 +504,8 @@ function ansichtFormular() {
   if (f.art === 'janein') {
     farben = [
       wahl('gut', [['', 'Ohne'], ['ja', 'Ja ist gut'], ['nein', 'Nein ist gut']]),
-      h('p', { class: 'leise' }, f.gut === 'ja' ? 'Ja wird leicht grün, nein leicht rot.'
-        : f.gut === 'nein' ? 'Nein wird leicht grün, ja leicht rot.'
+      h('p', { class: 'leise' }, f.gut === 'ja' ? 'Ja wird leicht grün, nein leicht rot. Der erste Tipp trägt „ja" ein.'
+        : f.gut === 'nein' ? 'Nein wird leicht grün, ja leicht rot. Der erste Tipp trägt „nein" ein.'
           : 'Ja und nein bleiben ohne Farbe.'),
     ];
   } else if (f.art === 'zaehler') {

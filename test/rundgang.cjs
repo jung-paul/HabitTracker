@@ -330,9 +330,14 @@ async function rundgang(browser) {
   soll('Vorschläge aus dem Formular, das rote Wort dabei', await seite.locator('.chip').allInnerTexts(), ['Laufen', 'Gym', 'nein']);
   await knopf(seite, 'nein').click();
   soll('Eigene Spalte: nein ist rot', await farbe(seite, '2026-11-29', 2), 'rot');
+  // »Nein ist gut«: die gute Antwort kommt zuerst, also nein, ja, leer.
   await zelle(seite, '2026-11-29', 3).click();
+  soll('Nein ist gut: der erste Tipp trägt nein ein, grün', [await steht(seite, '2026-11-29', 3), await farbe(seite, '2026-11-29', 3)], ['nein', 'gruen']);
   await zelle(seite, '2026-11-29', 3).click();
-  soll('Eigene Spalte: nein ist gut, also grün', [await steht(seite, '2026-11-29', 3), await farbe(seite, '2026-11-29', 3)], ['nein', 'gruen']);
+  soll('Nein ist gut: der zweite Tipp ja, rot', [await steht(seite, '2026-11-29', 3), await farbe(seite, '2026-11-29', 3)], ['ja', 'rot']);
+  await zelle(seite, '2026-11-29', 3).click();
+  soll('Nein ist gut: der dritte Tipp leert', await steht(seite, '2026-11-29', 3), '');
+  await zelle(seite, '2026-11-29', 3).click();
   await zelle(seite, '2026-11-29', 4).click();
   await seite.reload();
   await seite.waitForSelector(HEUTE);

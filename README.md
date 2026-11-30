@@ -12,7 +12,7 @@ Unten drei Reiter: die **Tabelle**, die **Statistik** dazu und die
 | Art | Wofür | Bedienung |
 |---|---|---|
 | Auswahl | Text, etwa ein Ort oder eine Sportart | Tippen, auswählen oder Neues eintippen. Was einmal eingetragen wurde, wird beim nächsten Mal vorgeschlagen |
-| Ja / Nein | Etwas zum Abhaken | Jeder Tipp wechselt: ja, nein, leer |
+| Ja / Nein | Etwas zum Abhaken | Jeder Tipp wechselt: ja, nein, leer. Die gute Antwort kommt zuerst – ist „nein" gut, dann nein, ja, leer |
 | Zähler | Wie oft | Erster Tipp zählt 1; ein Tipp auf die Zahl ändert oder leert sie |
 
 Beim Öffnen steht heute in der Mitte. Jede Zeile lässt sich ausfüllen, auch

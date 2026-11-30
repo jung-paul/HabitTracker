@@ -120,12 +120,15 @@ export function setzeFeld(daten, tag, id, wert) {
   return { ...daten, tage };
 }
 
-// Ein Tipp auf eine Ja/Nein-Zelle: leer → ja → nein → leer. »Ja« zuerst,
-// weil es der Eintrag ist, den man festhalten will; wer auch das »nein«
-// ausdrücklich notieren möchte, tippt ein zweites Mal.
-export function naechstesJaNein(wert) {
-  if (wert === undefined) return true;
-  return wert === true ? false : undefined;
+// Ein Tipp auf eine Ja/Nein-Zelle geht reihum: leer, die erste Antwort, die
+// zweite, wieder leer. Zuerst kommt die gute — der Eintrag, den man an den
+// meisten Tagen machen will, soll einen Tipp kosten, nicht zwei. Ist »nein«
+// die gute Antwort (gut: 'nein'), heißt das leer → nein → ja → leer.
+// Sonst, auch ohne Farbeinstellung, leer → ja → nein → leer.
+export function naechstesJaNein(wert, gut) {
+  const erste = gut !== 'nein';
+  if (wert === undefined) return erste;
+  return wert === erste ? !erste : undefined;
 }
 
 // ---------------------------------------------------------------- Vorschläge
