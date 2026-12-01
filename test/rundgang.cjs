@@ -202,6 +202,43 @@ async function rundgang(browser) {
   soll('Ja ist gut: nein ist rot', [await steht(seite, '2026-11-29', 3), await farbe(seite, '2026-11-29', 3)], ['nein', 'rot']);
   await zelle(seite, '2026-11-29', 3).click();
   await zelle(seite, '2026-11-29', 3).click();
+
+  // Mehrere Dinge an einem Tag
+  const gewaehlt = () => seite.locator('.chip.gewaehlt').allInnerTexts();
+  await zelle(seite, '2026-12-03', 2).click();
+  soll('Auswahl öffnet auf »Eines«', await knopf(seite, 'Eines').getAttribute('aria-pressed'), 'true');
+  soll('Vorschläge sind einzelne Dinge, nie eine Verbindung', (await seite.locator('.chip').allInnerTexts()).some((t) => t.includes('+')), false);
+  await knopf(seite, 'Mehrere').click();
+  await knopf(seite, 'Laufen').click();
+  await knopf(seite, 'Gym').click();
+  soll('Mehrere: antippen wählt an, das Fenster bleibt offen', [await gewaehlt(), await seite.locator('dialog[open]').count()], [['Laufen', 'Gym'], 1]);
+  await seite.fill('#neu-feld', 'schwimmen');
+  await knopf(seite, 'Dazu').click();
+  soll('Mehrere: Getipptes kommt dazu und ist gleich gewählt', await gewaehlt(), ['Laufen', 'Gym', 'schwimmen']);
+  await knopf(seite, 'Gym').click();
+  soll('Mehrere: nochmal antippen wählt ab', await gewaehlt(), ['Laufen', 'schwimmen']);
+  await bild(seite, '22-mehrere-waehlen');
+  await knopf(seite, 'Fertig').click();
+  soll('Mehrere: mit Plus verbunden in der Zelle, grün', [await steht(seite, '2026-12-03', 2), await farbe(seite, '2026-12-03', 2)], ['Laufen + schwimmen', 'gruen']);
+  await zelle(seite, '2026-12-03', 2).click();
+  soll('Zelle mit mehreren öffnet gleich auf »Mehrere«, beides gewählt',
+    [await knopf(seite, 'Mehrere').getAttribute('aria-pressed'), await gewaehlt()], ['true', ['Laufen', 'schwimmen']]);
+  await knopf(seite, 'Eines').click();
+  soll('Zurück zu »Eines«: das erste bleibt', await gewaehlt(), ['Laufen']);
+  await knopf(seite, 'Gym').click();
+  soll('»Eines«: ein Tipp ersetzt und schließt', [await steht(seite, '2026-12-03', 2), await seite.locator('dialog[open]').count()], ['Gym', 0]);
+  await zelle(seite, '2026-12-04', 2).click();
+  await seite.fill('#neu-feld', 'laufen+GYM');
+  await knopf(seite, 'Eintragen').click();
+  soll('Auch getippt geht es: mit Plus, in bekannter Schreibweise', await steht(seite, '2026-12-04', 2), 'Laufen + Gym');
+  await zelle(seite, '2026-12-04', 2).click();
+  await knopf(seite, 'Laufen').click();
+  await knopf(seite, 'Gym').click();
+  await knopf(seite, 'nein').click();
+  await knopf(seite, 'Fertig').click();
+  soll('Nur das rote Wort allein ist rot', [await steht(seite, '2026-12-04', 2), await farbe(seite, '2026-12-04', 2)], ['nein', 'rot']);
+  await zelle(seite, '2026-12-04', 2).click();
+  await knopf(seite, 'Leeren').click();
   await bild(seite, '04-ausgefuellt');
 
   // Rollen: Monat läuft mit, »Heute« führt zurück, die Tabelle wächst
@@ -429,9 +466,13 @@ async function rundgang(browser) {
   soll('Rangliste: was wie oft dastand, häufigstes zuerst',
     await block('Sport').locator('.rang li').evaluateAll((zeilen) => zeilen.map((li) => [li.querySelector('.rang-name').textContent, Number(li.querySelector('.rang-zahl').textContent)])),
     e.Sport.werte.map((w) => [w.wert, w.anzahl]));
+  // Auf einen Prozentpunkt genau: gemessen werden ganze Bildpunkte, da darf
+  // die Rundung um eins danebenliegen.
+  const breiten = await block('Sport').locator('.rang-balken i').evaluateAll((balken) => balken.map((b) => (b.getBoundingClientRect().width / b.parentElement.getBoundingClientRect().width) * 100));
   soll('Rangliste: der längste Balken füllt die Breite, die anderen im Verhältnis',
-    await block('Sport').locator('.rang-balken i').evaluateAll((balken) => balken.map((b) => Math.round((b.getBoundingClientRect().width / b.parentElement.getBoundingClientRect().width) * 100))),
-    e.Sport.werte.map((w) => Math.round((w.anzahl / e.Sport.werte[0].anzahl) * 100)));
+    breiten.map((b, i) => Math.abs(b - (e.Sport.werte[i].anzahl / e.Sport.werte[0].anzahl) * 100) <= 1), e.Sport.werte.map(() => true));
+  soll('Ein Tag mit »Laufen + Gym« zählt für beide, aber nur als ein Tag',
+    [muster.tage['2026-11-20'].sport, e.Sport.werte.reduce((n, w) => n + w.anzahl, 0) - e.Sport.mit], ['Laufen + Gym', 1]);
   soll('Auswahl ohne Farben: nur die Rangliste', [await block('Ort').locator('.teile').count(), await block('Ort').locator('.rang li').count()], [0, e.Ort.werte.length]);
   soll('Ja/Nein mit »ja ist gut«: ja, nein, offen', await legende('Lesen'), [`ja ${e.Lesen.gruen}`, `nein ${e.Lesen.rot}`, `offen ${e.Lesen.tage - e.Lesen.mit}`]);
   soll('Serien stehen bei wertenden Spalten', await block('Lesen').locator('.kacheln dt').allInnerTexts(), ['Serie jetzt', 'Längste Serie', 'Anteil grün']);

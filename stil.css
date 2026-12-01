@@ -411,6 +411,9 @@ svg { display: block; }
 .dialog::backdrop { background: rgba(8, 10, 16, 0.5); }
 
 .dialog-innen { display: flex; flex-direction: column; gap: 14px; padding: 20px; }
+/* Der Inhalt der Auswahl wird beim An- und Abwählen neu gezeichnet und sitzt
+   deshalb in einem eigenen Kasten — mit denselben Abständen wie das Fenster. */
+.auswahl { display: flex; flex-direction: column; gap: 14px; }
 
 h2 { font: 700 20px/1.2 var(--rund); }
 

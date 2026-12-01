@@ -9,7 +9,8 @@
 //
 // Welche Spalten die Tabelle hat, legt man in den Einstellungen an. Eingetragen wird in der Zelle selbst, mit so wenig Tipps wie
 // möglich — je nach Art der Spalte:
-//   Auswahl   — Tipp öffnet die Auswahl mit dem, was schon einmal dastand
+//   Auswahl   — Tipp öffnet die Auswahl mit dem, was schon einmal dastand;
+//               mehrere Dinge an einem Tag stehen mit + verbunden da
 //   Ja / Nein — Tipp wechselt ja, nein, leer
 //   Zähler    — Tipp zählt 1; ein Tipp auf die Zahl ändert sie
 // Ob und wie eine Spalte ihre Zellen grün oder rot färbt, stellt man bei der
@@ -21,7 +22,7 @@
 
 import {
   HOECHSTENS_SPALTEN, tagKey, tagDatum, tagPlus, tageZwischen, tageReihe, feld,
-  setzeFeld, naechstesJaNein, vorschlaege, angleichen, farbeVon, neueSpaltenId,
+  setzeFeld, naechstesJaNein, vorschlaege, angleichen, teile, verbinde, farbeVon, neueSpaltenId,
   speichereSpalte, entferneSpalte, verschiebeSpalte, ersterTag, leereDaten,
   pruefeDaten, zaehleTage, zeitraum, wertet, auswertung, serien, verlauf,
   leseTabelle, rateZuordnung, planeEinlesen, fuehreEinlesenAus,
@@ -148,7 +149,7 @@ const mehrzahl = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
 
 // Die drei Arten in Worten — für das Formular und die Bedienungshilfe.
 const ART = {
-  auswahl: { name: 'Auswahl', sagt: 'Text zum Auswählen, etwa ein Ort oder eine Sportart. Was du einträgst, wird beim nächsten Mal vorgeschlagen.' },
+  auswahl: { name: 'Auswahl', sagt: 'Text zum Auswählen, etwa ein Ort oder eine Sportart. Was du einträgst, wird beim nächsten Mal vorgeschlagen. Für mehrere Dinge an einem Tag im Auswahlfenster „Mehrere" wählen: sie stehen mit + verbunden da und zählen in der Statistik einzeln.' },
   janein: { name: 'Ja / Nein', sagt: 'Jeder Tipp wechselt weiter: ja, nein, leer. Die gute Antwort kommt zuerst – ist „nein" gut, dann nein, ja, leer.' },
   zaehler: { name: 'Zähler', sagt: 'Zählt, wie oft. Der erste Tipp zählt 1; ein Tipp auf die Zahl ändert oder leert sie.' },
 };
@@ -266,41 +267,84 @@ const fuss = (jetzt, nimm, schliesse) => h('div', { class: 'knoepfe' },
 // Das »lernende Dropdown«: oben, was in dieser Spalte schon einmal stand,
 // darunter ein Feld für Neues. Was neu eingetragen wird, steht beim nächsten
 // Mal oben mit dabei.
+//
+// Zwei Gangarten. »Eines« ist der häufige Fall und kostet einen Tipp: ein
+// Vorschlag, und das Fenster ist zu. »Mehrere« ist für Tage mit mehreren
+// Dingen: Vorschläge an- und abwählen, dann »Fertig«. Steht in der Zelle
+// schon mehr als eines, öffnet das Fenster gleich so.
 function waehleText(s, tag) {
   const jetzt = feld(z.daten, tag, s.id);
   const liste = vorschlaege(z.daten, s.id, heuteKey());
-  let eingabe;
-  oeffne(s.titel, tagLang.format(tagDatum(tag)), (schliesse) => {
-    const nimm = (wert) => { schliesse(); aendereFeld(tag, s.id, wert); };
-    eingabe = h('input', {
+  const gleich = (a, b) => a.toLocaleLowerCase('de') === b.toLocaleLowerCase('de');
+  // Was gewählt ist, in der Reihenfolge, in der es dasteht.
+  let gewaehlt = teile(jetzt);
+  let mehrere = gewaehlt.length > 1;
+  let schliesse;
+  const nimm = (wert) => { schliesse(); aendereFeld(tag, s.id, wert); };
+  const kasten = h('div', { class: 'auswahl' });
+
+  const male = (insFeld) => {
+    // Zwölf Vorschläge genügen; mehr wäre eine Liste zum Suchen, kein Griff.
+    // Dazu, was gewählt ist und nicht darunter steht — sonst ließe es sich
+    // nicht wieder abwählen.
+    const angebot = liste.slice(0, 12);
+    for (const g of gewaehlt) if (!angebot.some((v) => gleich(v, g))) angebot.push(g);
+    const an = (v) => gewaehlt.some((g) => gleich(g, v));
+    const eingabe = h('input', {
       id: 'neu-feld', type: 'text', maxlength: 30, autocomplete: 'off',
-      placeholder: liste.length ? 'Etwas anderes' : `${s.titel} eintippen`,
+      placeholder: angebot.length ? 'Etwas anderes' : `${s.titel} eintippen`,
       'aria-label': `${s.titel} eintippen`,
     });
-    return [
-      liste.length > 0 && h('div', { class: 'chips' },
-        // Zwölf genügen; mehr wäre eine Liste zum Suchen, kein Griff.
-        liste.slice(0, 12).map((v) => h('button', {
-          type: 'button', class: v === jetzt ? 'chip gewaehlt' : 'chip',
-          'aria-pressed': String(v === jetzt), onclick: () => nimm(v),
+
+    kasten.replaceChildren(...[
+      angebot.length > 0 && h('div', { class: 'chips' },
+        angebot.map((v) => h('button', {
+          type: 'button', class: an(v) ? 'chip gewaehlt' : 'chip', 'aria-pressed': String(an(v)),
+          onclick: () => {
+            if (!mehrere) { nimm(v); return; }
+            gewaehlt = an(v) ? gewaehlt.filter((g) => !gleich(g, v)) : [...gewaehlt, v];
+            male();
+          },
         }, v))),
       h('form', {
         class: 'neu',
         onsubmit: (e) => {
           e.preventDefault();
-          const text = eingabe.value.trim();
+          const text = angleichen(eingabe.value, liste);
           if (!text) { eingabe.focus(); return; }
-          nimm(angleichen(text, liste));
+          if (!mehrere) { nimm(text); return; }
+          for (const ding of teile(text)) if (!an(ding)) gewaehlt.push(ding);
+          // Das Feld bleibt am Zug: wer eines tippt, tippt oft noch eines.
+          male(true);
         },
-      }, eingabe, h('button', { type: 'submit', class: 'haupt' }, 'Eintragen')),
-      fuss(jetzt, nimm, schliesse),
-    ];
-  });
+      }, eingabe, h('button', { type: 'submit', class: mehrere ? 'flach' : 'haupt' }, mehrere ? 'Dazu' : 'Eintragen')),
+      h('div', { class: 'wahl zwei', role: 'group', 'aria-label': 'Wie viele an diesem Tag' },
+        [[false, 'Eines'], [true, 'Mehrere']].map(([wert, text]) => h('button', {
+          type: 'button', class: mehrere === wert ? 'gewaehlt' : '', 'aria-pressed': String(mehrere === wert),
+          onclick: () => {
+            mehrere = wert;
+            // Zurück zu »Eines« kann nur eines bleiben: das erste.
+            if (!mehrere) gewaehlt = gewaehlt.slice(0, 1);
+            male();
+          },
+        }, text))),
+      mehrere && h('p', { class: 'leise' }, 'Tippe an, was alles dazugehört. In der Tabelle steht es mit + verbunden, in der Statistik zählt jedes für sich.'),
+      h('div', { class: 'knoepfe' },
+        jetzt !== undefined && h('button', { type: 'button', class: 'flach', onclick: () => nimm(undefined) }, 'Leeren'),
+        h('button', { type: 'button', class: 'flach', onclick: () => schliesse() }, 'Abbrechen'),
+        mehrere && h('button', {
+          type: 'button', class: 'haupt', onclick: () => nimm(gewaehlt.length ? verbinde(gewaehlt) : undefined),
+        }, 'Fertig')),
+    ].filter(Boolean));
+    if (insFeld) eingabe.focus();
+  };
+
+  oeffne(s.titel, tagLang.format(tagDatum(tag)), (zu) => { schliesse = zu; male(); return kasten; });
   // Die Tastatur nur dann gleich öffnen, wenn es nichts auszuwählen gibt.
   // Sonst verdeckte sie beim häufigsten Fall — antippen, fertig — den halben
   // Bildschirm.
   if (liste.length) document.activeElement?.blur?.();
-  else eingabe.focus();
+  else kasten.querySelector('#neu-feld').focus();
 }
 
 function waehleZahl(s, tag) {

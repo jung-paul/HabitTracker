@@ -89,9 +89,33 @@ export function istTag(tag) {
 const klein = (text) => text.toLocaleLowerCase('de');
 const glatt = (text, laenge) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, laenge);
 
+// Mehrere Dinge an einem Tag stehen in einer Auswahl mit »+« verbunden:
+// »Laufen + Gym«. Gespeichert bleibt das eine Zeichenkette, wie man sie auch
+// in eine Tabelle schriebe — so ändert sich an Sicherungen nichts, und eine
+// eingelesene Liste, die es schon so hält, passt ohne Umbau. Wo es auf die
+// einzelnen Dinge ankommt (Vorschläge, Farben, Statistik), wird hier geteilt.
+//
+// teile() gibt die Dinge einzeln zurück: gestutzt, ohne Leeres, ohne
+// Doppelte (Groß und klein ist dasselbe). Höchstens fünf — mehr ist kein
+// Tageseintrag mehr, sondern ein Versehen.
+const TEILE_HOECHSTENS = 5;
+
+export function teile(wert) {
+  if (typeof wert !== 'string') return [];
+  const liste = [];
+  for (const roh of wert.split('+')) {
+    const teil = glatt(roh, LAENGE);
+    if (teil && !liste.some((t) => klein(t) === klein(teil))) liste.push(teil);
+  }
+  return liste.slice(0, TEILE_HOECHSTENS);
+}
+
+export const verbinde = (liste) => liste.join(' + ');
+
 // Bringt einen Wert in die Form seiner Spaltenart. undefined heißt »leer«.
 export function saeubere(art, wert) {
-  if (art === 'auswahl') return glatt(wert, LAENGE) || undefined;
+  // Immer dieselbe Schreibweise: aus »Laufen+Gym« wird »Laufen + Gym«.
+  if (art === 'auswahl') return verbinde(teile(String(wert ?? ''))) || undefined;
   if (art === 'janein') return wert === true || wert === false ? wert : undefined;
   // Nur Zahlen und Ziffernfolgen: Number(true) wäre 1, und ein »ja« aus
   // einer falsch zugeordneten Spalte soll kein Zählerstand werden.
@@ -134,11 +158,12 @@ export function naechstesJaNein(wert, gut) {
 // ---------------------------------------------------------------- Vorschläge
 
 // Aus »Laufen, Gym,  gym« wird ['Laufen', 'Gym']: am Komma getrennt,
-// gestutzt, ohne Doppelte.
+// gestutzt, ohne Doppelte. Auch am »+« wird getrennt: ein Vorschlag ist
+// immer ein einzelnes Ding, nie eine Verbindung.
 export function leseVorschlaege(text) {
   const liste = [];
-  for (const teil of String(text ?? '').split(',')) {
-    const wort = saeubere('auswahl', teil);
+  for (const roh of String(text ?? '').split(/[,+]/)) {
+    const wort = glatt(roh, LAENGE);
     if (wort && !liste.some((v) => klein(v) === klein(wort))) liste.push(wort);
   }
   return liste.slice(0, VORSCHLAEGE);
@@ -146,7 +171,9 @@ export function leseVorschlaege(text) {
 
 // Was eine Auswahl anbietet: alles, was in dieser Spalte je eingetragen
 // wurde — das ist das »Lernen« —, dahinter die festen Vorschläge der Spalte,
-// soweit noch unbenutzt.
+// soweit noch unbenutzt. Angeboten werden die einzelnen Dinge: aus einem Tag
+// mit »Laufen + Gym« lernt die Auswahl »Laufen« und »Gym«, nicht die
+// Verbindung.
 //
 // Reihenfolge: wie oft in den letzten 90 Tagen, bei Gleichstand das zuletzt
 // Benutzte. Nicht die Häufigkeit über alle Zeit: nach einem Umzug stünde der
@@ -158,14 +185,14 @@ export function vorschlaege(daten, id, heute) {
   const grenze = tagPlus(heute, -FRISCH);
   const gelernt = new Map();
   for (const tag of Object.keys(daten.tage).sort()) {
-    const wert = daten.tage[tag][id];
-    if (typeof wert !== 'string') continue;
-    const k = klein(wert);
-    const e = gelernt.get(k) ?? { wert, frisch: 0, zuletzt: tag };
-    e.wert = wert; // die jüngste Schreibweise gilt
-    e.zuletzt = tag;
-    if (tag > grenze) e.frisch += 1;
-    gelernt.set(k, e);
+    for (const wert of teile(daten.tage[tag][id])) {
+      const k = klein(wert);
+      const e = gelernt.get(k) ?? { wert, frisch: 0, zuletzt: tag };
+      e.wert = wert; // die jüngste Schreibweise gilt
+      e.zuletzt = tag;
+      if (tag > grenze) e.frisch += 1;
+      gelernt.set(k, e);
+    }
   }
   const sortiert = [...gelernt.values()].sort((a, b) => (
     b.frisch - a.frisch || (a.zuletzt < b.zuletzt ? 1 : -1)
@@ -181,9 +208,10 @@ export function vorschlaege(daten, id, heute) {
 }
 
 // »gym« getippt, »Gym« schon bekannt: dann gilt die bekannte Schreibweise.
-// Sonst stünden beide als getrennte Vorschläge nebeneinander.
+// Sonst stünden beide als getrennte Vorschläge nebeneinander. Bei mehreren
+// Dingen (»laufen + GYM«) gilt das für jedes einzeln.
 export function angleichen(text, liste) {
-  return liste.find((v) => klein(v) === klein(text.trim())) ?? text;
+  return verbinde(teile(String(text ?? '')).map((t) => liste.find((v) => klein(v) === klein(t)) ?? t));
 }
 
 // ---------------------------------------------------------------- Farben
@@ -195,7 +223,9 @@ export function angleichen(text, liste) {
 //   Ja / Nein — gut: 'ja' oder 'nein'. Die gute Antwort grün, die andere rot.
 //               Ohne Angabe keine Farbe.
 //   Auswahl   — farbig: alles grün, außer den Wörtern in rot.
-//               Ohne farbig keine Farbe.
+//               Ohne farbig keine Farbe. Stehen mehrere Dinge da, ist der
+//               Tag nur rot, wenn alle rot sind: »nein« ist rot, aber wer
+//               irgendetwas gemacht hat, hat etwas gemacht.
 //   Zähler    — farbe: 'rot' oder 'ohne'. Ohne Angabe grün: so war es, bevor
 //               es die Einstellung gab, und gespeicherte Spalten von damals
 //               sollen aussehen wie zuvor.
@@ -208,7 +238,10 @@ export function farbeVon(s, wert) {
     return (wert === true) === (s.gut === 'ja') ? 'gruen' : 'rot';
   }
   if (!s.farbig) return null;
-  return (s.rot ?? []).some((w) => klein(w) === klein(String(wert))) ? 'rot' : 'gruen';
+  const dinge = teile(String(wert));
+  if (!dinge.length) return null;
+  const istRot = (ding) => (s.rot ?? []).some((w) => klein(w) === klein(ding));
+  return dinge.every(istRot) ? 'rot' : 'gruen';
 }
 
 // ---------------------------------------------------------------- Spalten
@@ -319,7 +352,8 @@ export function wertet(s) {
 // Was eine Spalte in einem Zeitraum hergibt. Für jede Art:
 //   tage — Tage im Zeitraum, mit — davon mit Eintrag,
 //   gruen, rot — Tage in dieser Farbe (beide 0, wenn die Spalte nicht wertet)
-// dazu je nach Art: werte (Auswahl: was wie oft dastand, häufigstes zuerst),
+// dazu je nach Art: werte (Auswahl: an wie vielen Tagen was dastand,
+// häufigstes zuerst — bei mehreren Dingen an einem Tag jedes für sich),
 // ja und nein (Ja/Nein), summe (Zähler).
 export function auswertung(daten, s, von, bis) {
   const a = { tage: 0, mit: 0, gruen: 0, rot: 0 };
@@ -336,11 +370,16 @@ export function auswertung(daten, s, von, bis) {
     if (s.art === 'janein') a[wert ? 'ja' : 'nein'] += 1;
     else if (s.art === 'zaehler') a.summe += wert;
     else {
-      // Groß und klein ist derselbe Eintrag, wie bei den Vorschlägen.
-      const e = zaehlung.get(klein(wert)) ?? { wert, anzahl: 0 };
-      e.wert = wert;
-      e.anzahl += 1;
-      zaehlung.set(klein(wert), e);
+      // Jedes Ding zählt für sich: ein Tag mit »Laufen + Gym« ist ein Tag
+      // Laufen und ein Tag Gym. Die Zahlen der Rangliste ergeben deshalb
+      // zusammen mehr als die Tage mit Eintrag. Groß und klein ist derselbe
+      // Eintrag, wie bei den Vorschlägen.
+      for (const ding of teile(wert)) {
+        const e = zaehlung.get(klein(ding)) ?? { wert: ding, anzahl: 0 };
+        e.wert = ding;
+        e.anzahl += 1;
+        zaehlung.set(klein(ding), e);
+      }
     }
   }
   if (s.art === 'auswahl') {
@@ -599,7 +638,9 @@ export function planeEinlesen(daten, tabelle, zuordnung, heute) {
       if (wert === undefined) continue;
       if (sp.art === 'auswahl') {
         wert = angleichen(wert, bekannt);
-        if (!bekannt.includes(wert)) bekannt.push(wert);
+        for (const ding of teile(wert)) {
+          if (!bekannt.some((b) => klein(b) === klein(ding))) bekannt.push(ding);
+        }
       }
       amTag[sp.id] = wert;
     }

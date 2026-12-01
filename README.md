@@ -18,6 +18,13 @@ Unten drei Reiter: die **Tabelle**, die **Statistik** dazu und die
 Beim Öffnen steht heute in der Mitte. Jede Zeile lässt sich ausfüllen, auch
 nachträglich oder im Voraus.
 
+**Mehrere Dinge an einem Tag** stehen in einer Auswahl mit `+` verbunden:
+`Laufen + Gym`. Im Auswahlfenster dafür „Mehrere" wählen – oder es einfach so
+eintippen. Vorgeschlagen werden immer die einzelnen Dinge, und in der
+Statistik zählt jedes für sich: ein Tag mit `Laufen + Gym` ist ein Tag Laufen
+und ein Tag Gym, aber nur *ein* Tag mit Eintrag. Rot ist so ein Tag nur, wenn
+alles daran rot ist.
+
 **Farben stellt man je Spalte ein** (Einstellungen → auf die Spalte tippen).
 Grün heißt gut, rot nicht gut – was davon was ist, hängt an der Spalte:
 
@@ -41,7 +48,7 @@ Abschnitt, in der Form, die zu ihrer Art passt:
 | Spalte | Was dasteht |
 |---|---|
 | mit Farben (Auswahl oder Ja / Nein) | Wie viele Tage gut, nicht gut und offen waren, als geteilter Balken mit Zahlen. Dazu die Serie guter Tage: die laufende und die längste |
-| Auswahl | Was wie oft dastand, als Rangliste |
+| Auswahl | An wie vielen Tagen was dastand, als Rangliste. Bei mehreren Dingen an einem Tag zählt jedes |
 | Ja / Nein ohne Farben | Wie oft ja, nein, offen |
 | Zähler | Summe, an wie vielen Tagen, Schnitt je Woche. Der Verlauf als Säulen: je Tag, je Monat oder je Jahr, je nach Länge des Zeitraums. Antippen zeigt die Zahl |
 
@@ -60,7 +67,7 @@ verstanden hat.
 | `01.01.26`, `01.01.2026`, `2026-01-01` | dem Tag |
 | `Ja`, `Nein`, `x`, `1`, `0` in einer Ja/Nein-Spalte | ja oder nein |
 | `X` in einem Zähler | 1 – `XX` ist 2, eine Zahl ist sie selbst; `Nein` oder `0` bleibt leer |
-| Text in einer Auswahl | dem Eintrag, in der Schreibweise, die die App schon kennt |
+| Text in einer Auswahl | dem Eintrag, in der Schreibweise, die die App schon kennt. `Laufen + Gym` bleibt so stehen und gilt als zwei Dinge |
 | eine Spalte mit Wochentagen | nichts – der Wochentag ergibt sich aus dem Datum |
 
 Was sich nicht deuten lässt, wird mit Zeile und Wert genannt und bleibt leer.

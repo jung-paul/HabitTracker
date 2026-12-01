@@ -60,6 +60,10 @@ export function beispielDaten(heute) {
     if (wuerfel() < 0.3) setze(tag, 'obst', wuerfel() < 0.85 ? 1 : 2);
   }
 
+  // Ein Tag mit zwei Dingen, damit das Beispiel zeigt, wie das aussieht und
+  // wie die Statistik es zählt.
+  setze(tagPlus(heute, -9), 'sport', 'Laufen + Gym');
+
   // Heute: ein angefangener Tag.
   setze(heute, 'ort', 'Mainz');
   setze(heute, 'sport', 'Laufen');

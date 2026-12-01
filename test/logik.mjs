@@ -5,7 +5,7 @@
 
 import {
   ARTEN, HOECHSTENS_SPALTEN, tagKey, tagPlus, tageZwischen, tageReihe, istTag,
-  saeubere, spalte, feld, setzeFeld, naechstesJaNein, leseVorschlaege,
+  saeubere, teile, verbinde, spalte, feld, setzeFeld, naechstesJaNein, leseVorschlaege,
   vorschlaege, angleichen, farbeVon, saeubereSpalte, neueSpaltenId, speichereSpalte,
   entferneSpalte, verschiebeSpalte, leereDaten, ersterTag, zaehleTage,
   pruefeDaten, ZEITRAEUME, zeitraum, wertet, auswertung, serien, verlauf,
@@ -144,6 +144,33 @@ pruefe('Vorschläge schauen nur in die eigene Spalte',
 
 pruefe('angleichen nimmt die bekannte Schreibweise', angleichen(' gym ', ['Laufen', 'Gym']), 'Gym');
 pruefe('angleichen lässt Neues stehen', angleichen('Yoga', ['Laufen', 'Gym']), 'Yoga');
+
+// ---- Mehrere Dinge an einem Tag
+pruefe('teile: am Plus getrennt, gestutzt', teile(' Laufen +Gym  +  Rad '), ['Laufen', 'Gym', 'Rad']);
+pruefe('teile: ein einzelnes Ding ist eine Liste mit einem', teile('Laufen'), ['Laufen']);
+pruefe('teile: Leeres und Doppeltes fällt weg', teile('Laufen + + laufen + Gym +'), ['Laufen', 'Gym']);
+pruefe('teile: höchstens fünf', teile('a+b+c+d+e+f+g').length, 5);
+pruefe('teile: kein Text, keine Dinge', [teile(undefined), teile(''), teile(3), teile(true)], [[], [], [], []]);
+pruefe('verbinde', verbinde(['Laufen', 'Gym']), 'Laufen + Gym');
+pruefe('Auswahl bekommt immer dieselbe Schreibweise', ['Laufen+Gym', 'Laufen  +  Gym', ' Laufen + Gym + '].map((t) => saeubere('auswahl', t)), ['Laufen + Gym', 'Laufen + Gym', 'Laufen + Gym']);
+pruefe('Auswahl: nur Pluszeichen ist leer', saeubere('auswahl', ' + + '), undefined);
+pruefe('setzeFeld speichert mehrere Dinge als eine Zeichenkette', feld(setzeFeld(leer(), heute, 'sport', 'Laufen+Gym'), heute, 'sport'), 'Laufen + Gym');
+
+const beides = { ...leer(), spalten: [ORT, { ...SPORT, farbig: true, rot: ['nein'] }, LESEN, KAFFEE],
+  tage: { '2026-11-20': { sport: 'Laufen + Gym' }, '2026-11-21': { sport: 'Gym' }, '2026-11-22': { sport: 'Rad + Gym' }, '2026-11-23': { sport: 'nein' } } };
+const sportSpalte = spalte(beides, 'sport');
+// Gym dreimal; die anderen je einmal, also nach dem letzten Mal: nein (23.), Rad (22.), Laufen (20.)
+pruefe('Vorschläge lernen die einzelnen Dinge, nicht die Verbindung', vorschlaege(beides, 'sport', heute), ['Gym', 'nein', 'Rad', 'Laufen']);
+pruefe('angleichen gleicht jedes Ding für sich an', angleichen('laufen+GYM + Yoga', ['Laufen', 'Gym']), 'Laufen + Gym + Yoga');
+pruefe('Vorschläge aus dem Formular: auch am Plus getrennt', leseVorschlaege('Laufen + Gym, Rad'), ['Laufen', 'Gym', 'Rad']);
+pruefe('Farbe bei mehreren Dingen: grün, sobald eines nicht rot ist',
+  ['Laufen + Gym', 'nein', 'nein + Laufen', 'Nein + nein'].map((w) => farbeVon(sportSpalte, saeubere('auswahl', w))), ['gruen', 'rot', 'gruen', 'rot']);
+const jeDing = auswertung(beides, sportSpalte, '2026-11-20', '2026-11-23');
+pruefe('Auswertung zählt jedes Ding für sich', jeDing.werte, [{ wert: 'Gym', anzahl: 3 }, { wert: 'Laufen', anzahl: 1 }, { wert: 'nein', anzahl: 1 }, { wert: 'Rad', anzahl: 1 }]);
+pruefe('… die Tage aber nur einmal: vier Tage, drei grün, einer rot', [jeDing.tage, jeDing.mit, jeDing.gruen, jeDing.rot], [4, 4, 3, 1]);
+pruefe('Serie über Tage mit mehreren Dingen', serien(beides, sportSpalte, '2026-11-22'), { aktuell: 3, laengste: 3 });
+pruefe('Gespeichertes in alter Schreibweise wird beim Laden vereinheitlicht',
+  pruefeDaten({ ...beides, tage: { '2026-11-20': { sport: 'Laufen+Gym' } } }).tage, { '2026-11-20': { sport: 'Laufen + Gym' } });
 
 // ---- Spalten
 pruefe('Spalte: Name gestutzt, Vorschläge aus Text',
