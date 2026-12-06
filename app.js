@@ -25,7 +25,7 @@ import {
   monatszeilenBis, zeilenlage, tagAufHoehe, fensterUm,
   setzeFeld, naechstesJaNein, vorschlaege, angleichen, teile, verbinde, farbeVon, neueSpaltenId,
   speichereSpalte, entferneSpalte, verschiebeSpalte, ersterTag, leereDaten,
-  pruefeDaten, zaehleTage, zeitraum, wertet, auswertung, serien, verlauf,
+  pruefeDaten, zaehleTage, zeitraum, jahre, wertet, auswertung, serien, verlauf,
   leseTabelle, rateZuordnung, planeEinlesen, fuehreEinlesenAus,
 } from './logik.js';
 import { beispielDaten } from './beispiel.js';
@@ -80,7 +80,8 @@ function speichern() {
 const z = {
   daten: laden(),
   ansicht: 'tabelle',  // tabelle | statistik | mehr (die Einstellungen)
-  zeitraum: 'wochen',  // worüber die Statistik rechnet: wochen | jahr | alles
+  zeitraum: 'wochen',  // worüber die Statistik rechnet: wochen | monate | jahr | alles
+  jahr: null,          // bei »jahr«: welches Kalenderjahr; null = das laufende
   gewaehlt: {},        // je Zähler-Spalte: welche Säule im Verlauf angetippt ist
   voraus: 14,          // so viele Tage nach heute endet die Tabelle; wächst beim Rollen
   gezeichnetAm: null,  // an welchem Tag zuletzt gezeichnet wurde
@@ -996,7 +997,7 @@ function ansichtMehr() {
 // Eine Torte kommt nicht vor: nahe beieinander liegende Anteile liest man an
 // Längen genauer ab als an Winkeln.
 
-const ZEITRAUM = { wochen: '4 Wochen', jahr: '12 Monate', alles: 'Alles' };
+const ZEITRAUM = { wochen: '4 Wochen', monate: '12 Monate', jahr: 'Jahr', alles: 'Alles' };
 // Eigene Kürzel statt der amtlichen (»Sept.«, »März«, »Juni«): unter eine
 // Säule passen drei Buchstaben, nicht fünf.
 const MONAT = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
@@ -1007,7 +1008,7 @@ const kommazahl = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 // Kennzahlen: Bezeichnung, Zahl und — klein dahinter — ihre Einheit. Die
 // Einheit klein, damit »42 von 364« nicht breiter wird als seine Kachel.
 const kacheln = (paare) => h('dl', { class: 'kacheln' },
-  paare.map(([name, wert, einheit]) => h('div', {},
+  paare.filter(Boolean).map(([name, wert, einheit]) => h('div', {},
     h('dt', {}, name),
     h('dd', {}, wert, einheit && h('small', {}, ` ${einheit}`)))));
 const tageKachel = (name, n) => [name, String(n), n === 1 ? 'Tag' : 'Tage'];
@@ -1122,14 +1123,16 @@ function abschnittStatistik(s, von, bis, heute) {
     // »nein«, bei einer Auswahl mit einem einzigen roten Wort dieses Wort.
     const gut = s.art === 'janein' ? s.gut : 'gut';
     const nicht = s.art === 'janein' ? (s.gut === 'ja' ? 'nein' : 'ja') : (s.rot.length === 1 ? s.rot[0] : 'nicht gut');
-    const lauf = serien(z.daten, s, heute);
+    // Die längste Serie gilt für den gewählten Zeitraum — »die längste des
+    // Jahres 2025« —, die laufende nur, wenn der Zeitraum bis heute reicht.
+    const lauf = serien(z.daten, s, heute, von, bis);
     inhalt.push(geteilt([
       { klasse: 't-gruen', name: gut, anzahl: a.gruen },
       { klasse: 't-rot', name: nicht, anzahl: a.rot },
       { klasse: 't-offen', name: 'offen', anzahl: offen },
     ]));
     inhalt.push(kacheln([
-      tageKachel('Serie jetzt', lauf.aktuell),
+      bis === heute && tageKachel('Serie jetzt', lauf.aktuell),
       tageKachel('Längste Serie', lauf.laengste),
       a.mit ? ['Anteil grün', String(Math.round((a.gruen / a.mit) * 100)), '%'] : ['Anteil grün', '–'],
     ]));
@@ -1151,20 +1154,30 @@ function abschnittStatistik(s, von, bis, heute) {
 
 function ansichtStatistik(heute) {
   const spalten = z.daten.spalten;
-  const { von, bis } = zeitraum(z.daten, heute, z.zeitraum);
+  const { von, bis } = zeitraum(z.daten, heute, z.zeitraum, z.jahr);
   const tage = tageZwischen(von, bis) + 1;
+  const dasJahr = Number(von.slice(0, 4));
   return h('main', { class: 'rahmen seite' },
     h('div', { class: 'block-kopf' },
       h('h1', {}, 'Statistik'),
       BEISPIEL && h('span', { class: 'probe' }, 'Beispiel')),
     // Ein Filter über allem, was er betrifft: jeder Abschnitt rechnet über
     // denselben Zeitraum, so passen die Zahlen zueinander.
-    h('div', { class: 'wahl', role: 'group', 'aria-label': 'Zeitraum' },
+    h('div', { class: 'wahl vier', role: 'group', 'aria-label': 'Zeitraum' },
       Object.entries(ZEITRAUM).map(([art, name]) => h('button', {
         type: 'button', class: z.zeitraum === art ? 'gewaehlt' : '', 'aria-pressed': String(z.zeitraum === art),
         onclick: () => { z.zeitraum = art; z.gewaehlt = {}; zeichne(); },
       }, name))),
-    h('p', { class: 'leise' }, `${tagGanz(von)} bis heute · ${mehrzahl(tage, 'Tag', 'Tage')}. Vorgemerktes zählt nicht mit.`),
+    // Bei »Jahr«: welches. Jedes Jahr seit dem ersten Eintrag, das neueste
+    // zuerst — das laufende ist das, was man meistens will.
+    z.zeitraum === 'jahr' && h('div', { class: 'chips klein', role: 'group', 'aria-label': 'Jahr' },
+      jahre(z.daten, heute).map((j) => h('button', {
+        type: 'button', class: j === dasJahr ? 'chip gewaehlt' : 'chip', 'aria-pressed': String(j === dasJahr),
+        onclick: () => { z.jahr = j; z.gewaehlt = {}; zeichne(); },
+      }, String(j)))),
+    h('p', { class: 'leise' }, bis === heute
+      ? `${tagGanz(von)} bis heute · ${mehrzahl(tage, 'Tag', 'Tage')}. Vorgemerktes zählt nicht mit.`
+      : `${tagGanz(von)} bis ${tagGanz(bis)} · ${mehrzahl(tage, 'Tag', 'Tage')}.`),
     spalten.length
       ? spalten.map((s) => abschnittStatistik(s, von, bis, heute))
       : h('p', { class: 'einstieg' }, 'Hier steht die Auswertung, sobald es Spalten gibt. Lege sie in den Einstellungen an.'));

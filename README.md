@@ -18,6 +18,11 @@ Unten drei Reiter: die **Tabelle**, die **Statistik** dazu und die
 Beim Öffnen steht heute in der Mitte. Jede Zeile lässt sich ausfüllen, auch
 nachträglich oder im Voraus.
 
+Die Tabelle lässt sich durchrollen, ohne etwas nachzuladen: nach oben bis
+vier Wochen vor den ersten Eintrag, nach unten wächst sie beim Rollen in die
+Zukunft. Die vier Wochen über dem ersten Eintrag sind Platz zum Nachtragen –
+wer dort etwas einträgt, bekommt darüber neue vier Wochen.
+
 **Mehrere Dinge an einem Tag** stehen in einer Auswahl mit `+` verbunden:
 `Laufen + Gym`. Im Auswahlfenster dafür „Mehrere" wählen – oder es einfach so
 eintippen. Vorgeschlagen werden immer die einzelnen Dinge, und in der
@@ -41,9 +46,13 @@ Grün und Rot sind bei Rot-Grün-Schwäche schwer auseinanderzuhalten. Die Farbe
 steht deshalb nirgends allein: in der Tabelle steht der Eintrag in der Zelle,
 in der Statistik der Name mit Zahl neben jedem Balkenstück.
 
-**Die Statistik** rechnet über vier Wochen, zwölf Monate oder alles – immer
-bis heute; was für die Zukunft vorgemerkt ist, zählt nicht mit. Je Spalte ein
-Abschnitt, in der Form, die zu ihrer Art passt:
+**Die Statistik** rechnet über vier Wochen, zwölf Monate, ein Kalenderjahr
+oder alles. Was für die Zukunft vorgemerkt ist, zählt nie mit. „Zwölf Monate"
+und „Jahr" sind nicht dasselbe: im März sind die letzten zwölf Monate fast
+alles vom Vorjahr, das laufende Jahr erst ein Viertel. Bei „Jahr" steht jedes
+Jahr seit dem ersten Eintrag zur Wahl; ein vergangenes zählt ganz, vom 1.1.
+bis zum 31.12., das laufende bis heute. Je Spalte ein Abschnitt, in der Form,
+die zu ihrer Art passt:
 
 | Spalte | Was dasteht |
 |---|---|
@@ -53,7 +62,9 @@ Abschnitt, in der Form, die zu ihrer Art passt:
 | Zähler | Summe, an wie vielen Tagen, Schnitt je Woche. Der Verlauf als Säulen: je Tag, je Monat oder je Jahr, je nach Länge des Zeitraums. Antippen zeigt die Zahl |
 
 Eine Serie reißt an einem Tag ohne Eintrag – was nicht dasteht, ist nicht
-belegt. Der heutige Tag unterbricht sie nicht, solange er noch leer ist.
+belegt. Der heutige Tag unterbricht sie nicht, solange er noch leer ist. Die
+längste Serie gilt für den gewählten Zeitraum: läuft eine über Silvester,
+zählt sie für jedes Jahr nur mit den Tagen darin.
 
 **Eine vorhandene Liste einlesen** (Einstellungen → Vorhandene Liste): für
 alle, die schon eine Tabelle in Excel, Numbers oder Google Sheets führen.
@@ -147,7 +158,7 @@ ein paar Sekunden offen lassen, schließen, wieder öffnen.
 
 | Datei | Wofür |
 |---|---|
-| `logik.js` | **Rechnen.** Was in eine Zelle darf, Vorschläge, Farben, Spalten anlegen und ändern, die Zahlen der Statistik, eine fremde Liste lesen und deuten, Sicherung prüfen. Reine Funktionen, geprüft in `test/logik.mjs` |
+| `logik.js` | **Rechnen.** Was in eine Zelle darf, Vorschläge, Farben, Spalten anlegen und ändern, die Zahlen der Statistik, eine fremde Liste lesen und deuten, Sicherung prüfen – und wo in der Tabelle welche Zeile steht. Reine Funktionen, geprüft in `test/logik.mjs` |
 | `app.js` | **Zeigen.** Die Tabelle, die Auswahl-Dialoge, die Statistik, die Einstellungen samt Einlesen |
 | `stil.css` | Aussehen. Alle Farben und Maße als Tokens oben, hell und dunkel |
 | `index.html` | Der Rahmen und was Safari für „Zum Home-Bildschirm" braucht |

@@ -516,8 +516,8 @@ async function rundgang(browser) {
   const logik = await import(pathToFileURL(path.join(WURZEL, 'logik.js')).href);
   const { beispielDaten } = await import(pathToFileURL(path.join(WURZEL, 'beispiel.js')).href);
   const muster = beispielDaten('2026-11-29');
-  const gerechnet = (art) => {
-    const { von, bis } = logik.zeitraum(muster, '2026-11-29', art);
+  const gerechnet = (art, jahr) => {
+    const { von, bis } = logik.zeitraum(muster, '2026-11-29', art, jahr);
     const je = {};
     for (const sp of muster.spalten) je[sp.titel] = { ...logik.auswertung(muster, sp, von, bis), lauf: logik.verlauf(muster, sp, von, bis) };
     return je;
@@ -583,7 +583,7 @@ async function rundgang(browser) {
   await bild(seite, '16-statistik-zaehler');
 
   await knopf(seite, '12 Monate').click();
-  e = gerechnet('jahr');
+  e = gerechnet('monate');
   soll('Zwölf Monate: der Zeitraum', await seite.locator('.seite > .leise').innerText(), `1.12.2025 bis heute · ${e.Kaffee.tage} Tage. Vorgemerktes zählt nicht mit.`);
   soll('Zwölf Monate: zwölf Säulen, jede mit ihrem Monat darunter',
     [await block('Kaffee').locator('.saeule').count(), await block('Kaffee').locator('.achse span').allInnerTexts()],
@@ -596,6 +596,19 @@ async function rundgang(browser) {
     await block('Kaffee').locator('.achse span').evaluateAll((namen) => namen.every((n) => n.scrollWidth <= n.clientWidth)), true);
   await block('Kaffee').locator('h2').scrollIntoViewIfNeeded();
   await bild(seite, '17-statistik-jahr');
+
+  // Kalenderjahr
+  await knopf(seite, 'Jahr').click();
+  e = gerechnet('jahr', 2026);
+  soll('Jahr: das laufende ist vorgewählt, zur Auswahl steht jedes Jahr mit Einträgen',
+    [await seite.locator('.chips.klein .chip').allInnerTexts(), await seite.locator('.chips.klein .chip.gewaehlt').innerText()], [['2026'], '2026']);
+  soll('Jahr: vom 1. Januar bis heute', await seite.locator('.seite > .leise').innerText(), `1.1.2026 bis heute · ${e.Kaffee.tage} Tage. Vorgemerktes zählt nicht mit.`);
+  soll('Jahr: ein Monat je Säule, Januar bis zum laufenden', await block('Kaffee').locator('.achse span').allInnerTexts(),
+    ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov']);
+  soll('Jahr: die Summe des Jahres', await block('Kaffee').locator('.kacheln dd').first().innerText(), String(e.Kaffee.summe));
+  soll('Die vier Zeiträume stehen ganz da', await seite.locator('.wahl.vier button').evaluateAll((k) => k.every((x) => x.scrollWidth <= x.clientWidth)), true);
+  await seite.evaluate(() => window.scrollTo(0, 0));
+  await bild(seite, '23-statistik-kalenderjahr');
 
   await knopf(seite, 'Alles').click();
   e = gerechnet('alles');
@@ -612,6 +625,43 @@ async function rundgang(browser) {
   await knopf(seite, 'Statistik').click();
   soll('Farbe umgestellt: jetzt ist nein grün und steht vorn', await legende('Lesen'), [`nein ${e.Lesen.rot}`, `ja ${e.Lesen.gruen}`, `offen ${e.Lesen.tage - e.Lesen.mit}`]);
   soll('Die Statistik merkt sich den Zeitraum beim Wechsel der Reiter', await knopf(seite, 'Alles').getAttribute('aria-pressed'), 'true');
+  await kontext.close();
+
+  // Ein vergangenes Jahr auswerten: Einträge vom 1.11.2025 bis heute
+  ({ kontext, seite } = await oeffne());
+  await seite.goto(ADRESSE);
+  await seite.evaluate(() => {
+    const tage = {};
+    const d = new Date(2026, 10, 29, 12);
+    while (d >= new Date(2025, 10, 1)) {
+      const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      // Abends: im Dezember 2025 durchgehend nein (gut), sonst jeden dritten Tag ja
+      tage[k] = { s1: d.getDate() % 3 === 0 && !(d.getFullYear() === 2025 && d.getMonth() === 11), ...(d.getDate() === 15 ? { s2: 2 } : {}) };
+      d.setDate(d.getDate() - 1);
+    }
+    localStorage.setItem('strichliste.v1', JSON.stringify({
+      version: 1, tage, spalten: [{ id: 's1', titel: 'Abends', art: 'janein', gut: 'nein' }, { id: 's2', titel: 'Tee', art: 'zaehler' }],
+    }));
+  });
+  await seite.reload();
+  await seite.waitForSelector(HEUTE);
+  await knopf(seite, 'Statistik').click();
+  await knopf(seite, 'Jahr').click();
+  soll('Zwei Jahre zur Auswahl, das neueste zuerst', await seite.locator('.chips.klein .chip').allInnerTexts(), ['2026', '2025']);
+  soll('Laufendes Jahr: mit »Serie jetzt«', await block('Abends').locator('.kacheln dt').allInnerTexts(), ['Serie jetzt', 'Längste Serie', 'Anteil grün']);
+  await knopf(seite, '2025').click();
+  soll('Vergangenes Jahr: ganz, vom 1.1. bis 31.12.', await seite.locator('.seite > .leise').innerText(), '1.1.2025 bis 31.12.2025 · 365 Tage.');
+  soll('Vergangenes Jahr: keine »Serie jetzt«', await block('Abends').locator('.kacheln dt').allInnerTexts(), ['Längste Serie', 'Anteil grün']);
+  // Im Dezember 2025 31 gute Tage am Stück, davor ab dem 28.11. vier (30.11. ist ein Dreier-Tag: ja) —
+  // die Serie läuft ins neue Jahr weiter, zählt für 2025 aber nur bis Silvester.
+  soll('Vergangenes Jahr: die längste Serie endet an Silvester', (await block('Abends').locator('.kacheln dd').first().innerText()).replace(/\s+/g, ' '), '31 Tage');
+  soll('Vergangenes Jahr: offen sind die Tage vor dem ersten Eintrag', (await legende('Abends'))[2], 'offen 304');
+  soll('Vergangenes Jahr: zwölf Monate als Säulen, nur November und Dezember haben etwas',
+    [await block('Tee').locator('.saeule').count(), await block('Tee').locator('.saeule i').count(), await block('Tee').locator('.kacheln dd').first().innerText()], [12, 2, '4']);
+  await bild(seite, '24-statistik-vorjahr');
+  await knopf(seite, '4 Wochen').click();
+  await knopf(seite, 'Jahr').click();
+  soll('Das gewählte Jahr bleibt beim Wechsel des Zeitraums gemerkt', await seite.locator('.chips.klein .chip.gewaehlt').innerText(), '2025');
   await kontext.close();
 
   // Ohne Spalten gibt es nichts auszuwerten.

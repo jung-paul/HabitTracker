@@ -379,21 +379,42 @@ export function verschiebeSpalte(daten, id, richtung) {
 
 // ---------------------------------------------------------------- Statistik
 
-// Die drei Zeiträume der Auswertung. Alle enden heute: was für die Zukunft
-// vorgemerkt ist, ist noch nicht geschehen und zählt nicht mit.
+// Die vier Zeiträume der Auswertung. Keiner reicht über heute hinaus: was
+// für die Zukunft vorgemerkt ist, ist noch nicht geschehen und zählt nicht.
 //   wochen — die letzten 28 Tage (vier volle Wochen, jeder Wochentag gleich oft)
-//   jahr   — zwölf Kalendermonate, der laufende eingeschlossen
+//   monate — zwölf Kalendermonate, der laufende eingeschlossen
+//   jahr   — ein Kalenderjahr, vom 1.1. bis zum 31.12.; das laufende bis heute
 //   alles  — ab dem ersten Eintrag
-export const ZEITRAEUME = ['wochen', 'jahr', 'alles'];
+// »monate« und »jahr« sind nicht dasselbe: im März sind die letzten zwölf
+// Monate fast alles vom Vorjahr, das laufende Jahr erst ein Viertel.
+export const ZEITRAEUME = ['wochen', 'monate', 'jahr', 'alles'];
 
-export function zeitraum(daten, heute, art) {
+export function zeitraum(daten, heute, art, jahr) {
   if (art === 'wochen') return { von: tagPlus(heute, -27), bis: heute };
-  if (art === 'jahr') {
-    const d = tagDatum(heute);
+  const d = tagDatum(heute);
+  if (art === 'monate') {
     return { von: tagKey(new Date(d.getFullYear(), d.getMonth() - 11, 1, 12)), bis: heute };
+  }
+  if (art === 'jahr') {
+    // Ohne Angabe, oder mit einem Jahr, das noch nicht begonnen hat: das laufende.
+    const j = Number.isInteger(jahr) && jahr <= d.getFullYear() ? jahr : d.getFullYear();
+    const silvester = `${j}-12-31`;
+    return { von: `${j}-01-01`, bis: silvester < heute ? silvester : heute };
   }
   const erster = ersterTag(daten);
   return { von: erster && erster < heute ? erster : heute, bis: heute };
+}
+
+// Die Jahre, die sich auswerten lassen: vom Jahr des ersten Eintrags bis zum
+// laufenden, das neueste zuerst. Auch Jahre ohne Einträge dazwischen — ein
+// leeres Jahr ist auch eine Auskunft.
+export function jahre(daten, heute) {
+  const dieses = Number(heute.slice(0, 4));
+  const erster = ersterTag(daten);
+  const erstes = erster && erster < heute ? Number(erster.slice(0, 4)) : dieses;
+  const liste = [];
+  for (let j = dieses; j >= erstes; j -= 1) liste.push(j);
+  return liste;
 }
 
 // Ob Grün und Rot in dieser Spalte »gut« und »nicht gut« bedeuten. Nur dann
@@ -448,9 +469,12 @@ export function auswertung(daten, s, von, bis) {
 //   aktuell  — die Serie, die bis heute reicht. Ein heute noch leerer Tag
 //              bricht sie nicht (wer abends einträgt, soll morgens nicht 0
 //              lesen) — ein roter Eintrag heute schon.
-//   laengste — die längste überhaupt, bis heute.
+//   laengste — die längste im Zeitraum von … bis; ohne Angabe überhaupt,
+//              bis heute. Eine Serie, die über den Rand des Zeitraums
+//              hinausläuft, zählt nur mit den Tagen darin: die längste Serie
+//              *des Jahres* kann nicht länger sein als das Jahr.
 // Ein Tag ohne Eintrag unterbricht: was nicht dasteht, ist nicht belegt.
-export function serien(daten, s, heute) {
+export function serien(daten, s, heute, von = null, bis = heute) {
   const gut = (tag) => farbeVon(s, feld(daten, tag, s.id)) === 'gruen';
   let tag = feld(daten, heute, s.id) === undefined ? tagPlus(heute, -1) : heute;
   let aktuell = 0;
@@ -461,9 +485,10 @@ export function serien(daten, s, heute) {
   let laengste = 0;
   let lauf = 0;
   let vorher = null;
+  const ende = bis < heute ? bis : heute;
   for (const t of Object.keys(daten.tage).sort()) {
-    if (t > heute) break;
-    if (!gut(t)) continue;
+    if (t > ende) break;
+    if ((von && t < von) || !gut(t)) continue;
     lauf = vorher && tagPlus(vorher, 1) === t ? lauf + 1 : 1;
     if (lauf > laengste) laengste = lauf;
     vorher = t;

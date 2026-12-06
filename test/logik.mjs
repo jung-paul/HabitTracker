@@ -9,7 +9,7 @@ import {
   saeubere, teile, verbinde, spalte, feld, setzeFeld, naechstesJaNein, leseVorschlaege,
   vorschlaege, angleichen, farbeVon, saeubereSpalte, neueSpaltenId, speichereSpalte,
   entferneSpalte, verschiebeSpalte, leereDaten, ersterTag, zaehleTage,
-  pruefeDaten, ZEITRAEUME, zeitraum, wertet, auswertung, serien, verlauf,
+  pruefeDaten, ZEITRAEUME, zeitraum, jahre, wertet, auswertung, serien, verlauf,
   liesDatum, leseTabelle, deuteWert, rateZuordnung, planeEinlesen, fuehreEinlesenAus,
 } from '../logik.js';
 import { beispielDaten } from '../beispiel.js';
@@ -317,11 +317,23 @@ pruefe('Farbeinstellung ändern lässt die Einträge stehen',
   feld(speichereSpalte(setzeFeld(mitRot, heute, 'sport', 'nein'), { id: 'sport', titel: 'Sport', farbig: false }), heute, 'sport'), 'nein');
 
 // ---- Statistik
-pruefe('Drei Zeiträume', ZEITRAEUME, ['wochen', 'jahr', 'alles']);
+pruefe('Vier Zeiträume', ZEITRAEUME, ['wochen', 'monate', 'jahr', 'alles']);
 pruefe('Vier Wochen: 28 Tage bis heute', zeitraum(leer(), heute, 'wochen'), { von: '2026-11-02', bis: heute });
 pruefe('Vier Wochen sind genau 28 Tage', tageZwischen('2026-11-02', heute) + 1, 28);
-pruefe('Zwölf Monate: vom Ersten des Monats vor elf Monaten', zeitraum(leer(), heute, 'jahr'), { von: '2025-12-01', bis: heute });
-pruefe('Zwölf Monate über den Jahreswechsel', zeitraum(leer(), '2027-01-15', 'jahr'), { von: '2026-02-01', bis: '2027-01-15' });
+pruefe('Zwölf Monate: vom Ersten des Monats vor elf Monaten', zeitraum(leer(), heute, 'monate'), { von: '2025-12-01', bis: heute });
+pruefe('Zwölf Monate über den Jahreswechsel', zeitraum(leer(), '2027-01-15', 'monate'), { von: '2026-02-01', bis: '2027-01-15' });
+pruefe('Kalenderjahr: das laufende reicht vom 1.1. bis heute', zeitraum(leer(), heute, 'jahr', 2026), { von: '2026-01-01', bis: heute });
+pruefe('Kalenderjahr: ein vergangenes ist ganz', zeitraum(leer(), heute, 'jahr', 2025), { von: '2025-01-01', bis: '2025-12-31' });
+pruefe('Kalenderjahr im Schaltjahr hat 366 Tage', tageZwischen('2024-01-01', zeitraum(leer(), heute, 'jahr', 2024).bis) + 1, 366);
+pruefe('Kalenderjahr ohne Angabe oder aus der Zukunft: das laufende',
+  [zeitraum(leer(), heute, 'jahr'), zeitraum(leer(), heute, 'jahr', 2030), zeitraum(leer(), heute, 'jahr', 'x')].map((r) => r.von), ['2026-01-01', '2026-01-01', '2026-01-01']);
+pruefe('Kalenderjahr am Neujahrstag: ein Tag', zeitraum(leer(), '2027-01-01', 'jahr', 2027), { von: '2027-01-01', bis: '2027-01-01' });
+pruefe('Zwölf Monate und Kalenderjahr sind nicht dasselbe',
+  [zeitraum(leer(), '2027-03-10', 'monate').von, zeitraum(leer(), '2027-03-10', 'jahr', 2027).von], ['2026-04-01', '2027-01-01']);
+
+pruefe('Jahre ohne Einträge: nur das laufende', jahre(leer(), heute), [2026]);
+pruefe('Jahre: vom ersten Eintrag bis heute, das neueste zuerst', jahre(mit([['2023-06-01', 'a'], ['2026-02-01', 'b']]), heute), [2026, 2025, 2024, 2023]);
+pruefe('Jahre: Vorgemerktes im nächsten Jahr zählt nicht', jahre(mit([['2027-01-05', 'a']]), heute), [2026]);
 pruefe('Alles: ab dem ersten Eintrag', zeitraum(mit([['2026-03-04', 'a'], ['2026-11-01', 'b']]), heute, 'alles'), { von: '2026-03-04', bis: heute });
 pruefe('Alles ohne Einträge: nur heute', zeitraum(leer(), heute, 'alles'), { von: heute, bis: heute });
 pruefe('Alles, wenn nur Vorgemerktes dasteht: nur heute', zeitraum(mit([['2026-12-05', 'a']]), heute, 'alles'), { von: heute, bis: heute });
@@ -372,6 +384,14 @@ pruefe('Serie: ein grüner Eintrag heute zählt mit',
 pruefe('Serie: ein Tag ohne Eintrag unterbricht (27.11. bei Sport)', serien(woche, SPORT_F, '2026-11-26'), { aktuell: 2, laengste: 2 });
 pruefe('Serie zählt Vorgemerktes nicht', serien(woche, SPORT_F, heute).laengste, 2);
 pruefe('Serie ohne Einträge', serien(leer(), SPORT_F, heute), { aktuell: 0, laengste: 0 });
+// Zwei Serien über den Jahreswechsel: 28.12.–3.1. (sieben Tage) und 10.–12.1.
+const wechsel = { version: 1, spalten: [ABENDS], tage: Object.fromEntries(
+  [...tageReihe('2025-12-28', '2026-01-03'), ...tageReihe('2026-01-10', '2026-01-12')].map((t) => [t, { abends: false }])) };
+pruefe('Längste Serie überhaupt', serien(wechsel, ABENDS, heute).laengste, 7);
+pruefe('Längste Serie im Jahr: nur die Tage, die im Jahr liegen', serien(wechsel, ABENDS, heute, '2025-01-01', '2025-12-31').laengste, 4);
+pruefe('Längste Serie im Jahr danach: der Rest der ersten und die zweite, beide drei', serien(wechsel, ABENDS, heute, '2026-01-01', heute).laengste, 3);
+pruefe('Längste Serie in einem Zeitraum ohne Einträge', serien(wechsel, ABENDS, heute, '2024-01-01', '2024-12-31').laengste, 0);
+pruefe('Die laufende Serie hängt nicht am Zeitraum', serien(woche, ABENDS, heute, '2025-01-01', '2025-12-31').aktuell, 3);
 
 const tageweise = verlauf(woche, TEE, '2026-11-23', heute);
 pruefe('Verlauf bis 31 Tage: ein Stück je Tag', [tageweise.schritt, tageweise.stuecke.map((x) => x.summe)], ['tag', [2, 0, 1, 0, 3, 0, 0]]);

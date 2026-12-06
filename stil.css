@@ -437,6 +437,9 @@ h2 { font: 700 20px/1.2 var(--rund); }
 .chip:active { border-color: var(--acc); }
 .chip.gewaehlt { border-color: var(--acc); background: var(--acc); color: var(--auf-acc); }
 
+/* Kleiner, wo die Auswahl nicht das Hauptgeschäft ist (die Jahre in der Statistik). */
+.chips.klein .chip { min-height: 36px; padding: 0 14px; font-size: 15px; }
+
 /* Zahlen als Tastenfeld: drei in einer Reihe, neun füllen es genau. */
 .chips.zahlen { display: grid; grid-template-columns: repeat(3, 1fr); }
 .chips.zahlen .chip { padding: 0; border-radius: 12px; font: 700 19px var(--rund); }
@@ -549,6 +552,9 @@ input::placeholder { color: var(--tinte-3); }
 }
 
 .wahl.zwei { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Vier nebeneinander: eine Spur kleiner, damit »12 Monate« ganz dasteht. */
+.wahl.vier { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.wahl.vier button { font-size: 14px; }
 .wahl button { height: 40px; border-radius: 9px; font-size: 15px; font-weight: 600; color: var(--tinte-2); }
 /* Eigener Ton statt --blatt: im Dunkeln ist --blatt dunkler als die Leiste,
    das Gewählte sähe eingedrückt aus statt hervorgehoben. */
