@@ -22,6 +22,7 @@
 
 import {
   HOECHSTENS_SPALTEN, tagKey, tagDatum, tagPlus, tageZwischen, tageReihe, feld,
+  monatszeilenBis, zeilenlage, tagAufHoehe, fensterUm,
   setzeFeld, naechstesJaNein, vorschlaege, angleichen, teile, verbinde, farbeVon, neueSpaltenId,
   speichereSpalte, entferneSpalte, verschiebeSpalte, ersterTag, leereDaten,
   pruefeDaten, zaehleTage, zeitraum, wertet, auswertung, serien, verlauf,
@@ -81,8 +82,7 @@ const z = {
   ansicht: 'tabelle',  // tabelle | statistik | mehr (die Einstellungen)
   zeitraum: 'wochen',  // worüber die Statistik rechnet: wochen | jahr | alles
   gewaehlt: {},        // je Zähler-Spalte: welche Säule im Verlauf angetippt ist
-  zurueck: 0,          // so viele Tage vor heute beginnt die Tabelle
-  voraus: 14,          // so viele Tage nach heute endet sie
+  voraus: 14,          // so viele Tage nach heute endet die Tabelle; wächst beim Rollen
   gezeichnetAm: null,  // an welchem Tag zuletzt gezeichnet wurde
   formular: null,      // die Spalte, die gerade angelegt oder geändert wird
   einlesen: null,      // geprüfte Sicherung, die auf Bestätigung wartet
@@ -91,16 +91,19 @@ const z = {
   meldung: null,
 };
 
-// Wie weit zurück die Tabelle beim Öffnen reicht: bis eine Woche vor dem
-// ersten Eintrag, mindestens drei Wochen (damit sich nachtragen lässt),
-// höchstens zehn (damit auch nach Jahren nicht tausend Zeilen entstehen —
-// Älteres holt der Knopf oben).
-function anfangsweite() {
+// Die Tabelle reicht von selbst bis zum ersten Eintrag zurück, damit man
+// ohne Knopf durch alles rollen kann — und noch vier Wochen darüber hinaus:
+// Platz zum Nachtragen. Wer dort etwas einträgt, schiebt den Anfang weiter
+// zurück (siehe aendereFeld).
+const VORLAUF = 28;
+// So weit lässt sich in die Zukunft rollen. Zwei Jahre voraus merkt niemand
+// etwas vor; ohne Grenze wüchse die Tabelle bei jedem Wischen ans Ende weiter.
+const ZUKUNFT_HOECHSTENS = 730;
+
+function tabellenanfang(heute) {
   const erster = ersterTag(z.daten);
-  const alt = erster ? tageZwischen(erster, heuteKey()) + 7 : 0;
-  return Math.min(Math.max(alt, 21), 70);
+  return tagPlus(erster && erster < heute ? erster : heute, -VORLAUF);
 }
-z.zurueck = anfangsweite();
 
 function aendere(daten) {
   z.daten = daten;
@@ -174,6 +177,24 @@ function aendereFeld(tag, id, wert) {
   speichern();
   const alt = document.getElementById(`tag-${tag}`);
   if (!alt) return;
+  // Ein Eintrag in den leeren Wochen ganz oben ist jetzt der früheste: die
+  // Tabelle bekommt darüber neue leere Wochen. Was man gerade sieht, rückt
+  // dadurch nach unten — um genau die Höhe des Dazugekommenen wird deshalb
+  // weitergerollt, und der Blick bleibt, wo er war.
+  const neuVon = tabellenanfang(heuteKey());
+  if (neuVon < tafel.von) {
+    const mehr = tageZwischen(neuVon, tafel.von);
+    const dazu = mehr * tafel.hT + (monatszeilenBis(neuVon, mehr) - 1) * tafel.hM;
+    const ziel = window.scrollY + dazu;
+    tafel.von = neuVon;
+    tafel.tage += mehr;
+    const sicht = ausschnitt(ziel);
+    zeichneFenster(sicht.oben, sicht.unten);
+    window.scrollTo(0, ziel);
+    merkeMonat(sicht.oben);
+    document.querySelector(`#tag-${tag} [data-spalte="${id}"]`)?.focus({ preventScroll: true });
+    return;
+  }
   const neu = reihe(tag, heuteKey());
   alt.replaceWith(neu);
   // Der Fokus säße sonst auf einem Knopf, den es nicht mehr gibt — wer mit
@@ -389,12 +410,114 @@ function ansichtAnfang() {
       !BEISPIEL && h('button', { type: 'button', class: 'flach', onclick: () => geheZu('mehr') }, 'Sicherung einlesen')));
 }
 
-function ansichtTabelle(heute) {
+// Die Zeilen für eine Spanne von Tagen, mit einer Monatszeile vor dem ersten
+// Tag der Spanne und vor jedem Monatsersten.
+function zeilenFuer(von, bis, heute) {
+  const breite = z.daten.spalten.length + 1;
+  const zeilen = [];
+  let monat = null;
+  for (const tag of tageReihe(von, bis)) {
+    if (tag.slice(0, 7) !== monat) {
+      monat = tag.slice(0, 7);
+      zeilen.push(h('tr', { class: 'monat' },
+        h('th', { colspan: breite, scope: 'colgroup' }, monatLang.format(tagDatum(tag)))));
+    }
+    zeilen.push(reihe(tag, heute));
+  }
+  return zeilen;
+}
+
+// Die Tabelle lässt sich über Jahre durchrollen, gezeichnet ist aber immer
+// nur ein Fenster um den sichtbaren Ausschnitt (Begründung und Rechnung in
+// logik.js, »Tabellenmaße«). Hier steht, was die Tabelle dafür über sich
+// selbst weiß.
+const tafel = {
+  von: null,   // erster Tag der Tabelle
+  tage: 0,     // wie viele Tage sie umfasst; 0 = es steht gerade keine da
+  // Zeilenhöhen eines Tages und einer Monatszeile. Nur Startwerte: nach dem
+  // ersten Zeichnen wird nachgemessen, denn die Schrift bestimmt sie mit.
+  hT: 44,
+  hM: 50,
+  oben: 0,     // Abstand des Tabellenrumpfs vom Seitenanfang
+  kopf: 80,    // Höhe des festen Kopfs, der die obersten Zeilen verdeckt
+  a: 0,        // gezeichnet sind die Tage a … b (0 = erster Tag)
+  b: -1,
+};
+
+// So viele Tage über den Ausschnitt hinaus werden gezeichnet. Drei Wochen
+// sind rund 900 Punkte: mehr, als ein Wisch zwischen zwei Bildern zurücklegt.
+const PUFFER = 21;
+// Rückt der Ausschnitt so nah an den Rand des Gezeichneten, wird das Fenster
+// neu gesetzt — früh genug, dass der Rand nie ins Bild kommt.
+const RAND = 7;
+
+// Welche Tage zu sehen sind, wenn die Seite auf rollY steht: vom ersten
+// unter dem festen Kopf bis zum letzten am unteren Bildrand.
+function ausschnitt(rollY = window.scrollY) {
+  const tag = (y) => tagAufHoehe(tafel.von, tafel.tage, y - tafel.oben, tafel.hT, tafel.hM);
+  return { oben: tag(rollY + tafel.kopf), unten: tag(rollY + window.innerHeight) };
+}
+
+// Zeichnet die Zeilen um die Tage oben … unten und füllt davor und danach
+// mit Luft in der Höhe der Zeilen, die dort fehlen. Die Seite ist danach so
+// hoch wie mit allen Zeilen, und nichts verschiebt sich.
+function zeichneFenster(oben, unten) {
+  const rumpf = document.getElementById('rumpf');
+  if (!rumpf) return;
+  const { a, b } = fensterUm(tafel.von, tafel.tage, oben, unten, PUFFER);
+  tafel.a = a;
+  tafel.b = b;
+  const lage = (nr) => zeilenlage(tafel.von, nr, tafel.hT, tafel.hM);
+  const luft = (hoehe) => h('tr', { class: 'luft', 'aria-hidden': 'true' },
+    h('td', { colspan: z.daten.spalten.length + 1, style: `height:${Math.max(0, hoehe)}px` }));
+  rumpf.replaceChildren(
+    // Das Fenster beginnt mit einer Monatszeile; die Luft reicht bis zu ihr.
+    luft(lage(a) - tafel.hM),
+    ...zeilenFuer(tagPlus(tafel.von, a), tagPlus(tafel.von, b), heuteKey()),
+    luft(lage(tafel.tage - 1) - lage(b)),
+  );
+}
+
+// Nach jedem Neuaufbau der Tabelle: Umfang festlegen, Zeilenhöhen messen,
+// das Fenster für die Stelle setzen, an der die Seite gerade steht.
+function richteTafelEin(heute) {
+  const rumpf = document.getElementById('rumpf');
+  if (!rumpf) { tafel.tage = 0; return; }
+  tafel.von = tabellenanfang(heute);
+  const nrHeute = tageZwischen(tafel.von, heute);
+  tafel.tage = nrHeute + z.voraus + 1;
+  // Erst irgendein Fenster, damit es etwas zu messen gibt — dann, mit den
+  // gemessenen Höhen, das richtige. Beides in einem Zug, zu sehen ist nur
+  // das Ergebnis.
+  zeichneFenster(nrHeute, nrHeute);
+  tafel.hT = rumpf.querySelector('tr.tag').getBoundingClientRect().height;
+  tafel.hM = rumpf.querySelector('tr.monat').getBoundingClientRect().height;
+  tafel.oben = rumpf.getBoundingClientRect().top + window.scrollY;
+  tafel.kopf = rumpf.parentElement.querySelector('thead').getBoundingClientRect().height;
+  const sicht = ausschnitt();
+  zeichneFenster(sicht.oben, sicht.unten);
+}
+
+// Bei jedem Rollen: das Fenster nachführen, die Zukunft wachsen lassen, den
+// Monat in der Kopfleiste nachziehen.
+function beimRollen() {
+  if (z.ansicht !== 'tabelle' || !tafel.tage || !document.getElementById('rumpf')) return;
+  const { oben, unten } = ausschnitt();
+  if (unten >= tafel.tage - 1 - PUFFER && z.voraus < ZUKUNFT_HOECHSTENS) {
+    // Das Ende naht: vier Wochen anhängen. Unten anzuhängen verschiebt
+    // nichts, was man sieht.
+    z.voraus += 28;
+    tafel.tage += 28;
+    zeichneFenster(oben, unten);
+  } else if ((tafel.a > 0 && oben < tafel.a + RAND) || (tafel.b < tafel.tage - 1 && unten > tafel.b - RAND)) {
+    zeichneFenster(oben, unten);
+  }
+  merkeMonat(oben);
+}
+
+function ansichtTabelle() {
   const spalten = z.daten.spalten;
   if (!spalten.length) return ansichtAnfang();
-
-  const von = tagPlus(heute, -z.zurueck);
-  const bis = tagPlus(heute, z.voraus);
   const breite = spalten.length + 1;
 
   const kopf = h('thead', {},
@@ -402,7 +525,7 @@ function ansichtTabelle(heute) {
       h('th', { colspan: breite },
         h('div', { class: 'leiste-innen' },
           // Zeigt den Monat der obersten sichtbaren Zeile, siehe merkeMonat().
-          h('span', { id: 'monat-jetzt', class: 'monat-jetzt' }, monatLang.format(tagDatum(heute))),
+          h('span', { id: 'monat-jetzt', class: 'monat-jetzt' }),
           // Kurz gehalten: daneben muss »September 2026« ganz Platz haben.
           BEISPIEL && h('span', { class: 'probe' }, 'Beispiel'),
           h('button', { type: 'button', class: 'flach klein', onclick: () => zeigeHeute(true) }, 'Heute')))),
@@ -411,32 +534,6 @@ function ansichtTabelle(heute) {
       spalten.map((s) => h('th', {
         scope: 'col', class: s.art === 'auswahl' ? '' : 'mittig', title: s.titel,
       }, s.titel))));
-
-  const weiter = (text, tu) => h('tr', { class: 'weiter' },
-    h('td', { colspan: breite }, h('button', { type: 'button', class: 'flach klein', onclick: tu }, text)));
-
-  const rumpf = h('tbody', {});
-  rumpf.append(weiter('Frühere Tage zeigen', () => {
-    // Oben wachsen lassen, ohne dass die Seite springt: um so viel
-    // weiterrollen, wie oben dazugekommen ist.
-    const hoehe = document.documentElement.scrollHeight;
-    const stand = window.scrollY;
-    z.zurueck += 56;
-    zeichne();
-    window.scrollTo(0, stand + document.documentElement.scrollHeight - hoehe);
-    // zeichne() hat den Monat noch vor dem Weiterrollen abgelesen.
-    merkeMonat();
-  }));
-  let monat = null;
-  for (const tag of tageReihe(von, bis)) {
-    if (tag.slice(0, 7) !== monat) {
-      monat = tag.slice(0, 7);
-      rumpf.append(h('tr', { class: 'monat' },
-        h('th', { colspan: breite, scope: 'colgroup' }, monatLang.format(tagDatum(tag)))));
-    }
-    rumpf.append(reihe(tag, heute));
-  }
-  rumpf.append(weiter('Weitere Tage zeigen', () => { z.voraus += 28; zeichne(); }));
 
   return h('main', { class: 'rahmen' },
     h('table', { class: 'tabelle', 'aria-label': 'Tage' },
@@ -448,37 +545,39 @@ function ansichtTabelle(heute) {
         spalten.map((s) => (s.art === 'auswahl'
           ? h('col', {})
           : h('col', { class: 'c-klein', style: `--zeichen:${s.titel.length}` })))),
-      kopf, rumpf));
+      kopf,
+      // Die Zeilen setzt richteTafelEin(), sobald die Tabelle in der Seite
+      // hängt — vorher lässt sich nichts messen.
+      h('tbody', { id: 'rumpf' })));
 }
 
 // Rollt heute in die Mitte: darüber die letzten Tage, darunter die nächsten.
-// Selbst gerechnet statt scrollIntoView — das dürfte, wo die Seite
-// eingebettet läuft, auch die Seite drumherum verschieben.
+// Die Stelle wird gerechnet, nicht gesucht — die Zeile von heute muss dafür
+// nicht dastehen.
 function zeigeHeute(sanft) {
-  const zeile = document.getElementById(`tag-${heuteKey()}`);
-  if (!zeile) return;
-  const r = zeile.getBoundingClientRect();
+  if (!tafel.tage || !document.getElementById('rumpf')) return;
+  const nr = tageZwischen(tafel.von, heuteKey());
+  const ziel = Math.max(0, tafel.oben + zeilenlage(tafel.von, nr, tafel.hT, tafel.hM) - (window.innerHeight - tafel.hT) / 2);
   const ruhig = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  window.scrollTo({
-    top: window.scrollY + r.top - (window.innerHeight - r.height) / 2,
-    behavior: sanft && !ruhig ? 'smooth' : 'auto',
-  });
+  if (sanft && !ruhig) {
+    // Unterwegs führt beimRollen() das Fenster nach.
+    window.scrollTo({ top: ziel, behavior: 'smooth' });
+    return;
+  }
+  // Erst die Zeilen um heute zeichnen, dann hinrollen: sonst stünde für
+  // einen Augenblick nur Luft im Bild.
+  const sicht = ausschnitt(ziel);
+  zeichneFenster(sicht.oben, sicht.unten);
+  window.scrollTo(0, ziel);
+  merkeMonat(sicht.oben);
 }
 
-// Schreibt in die Kopfleiste, in welchem Monat man gerade ist: der Monat der
-// ersten Zeile unter dem festen Kopf.
-function merkeMonat() {
+// Schreibt in die Kopfleiste, in welchem Monat man gerade ist: der Monat des
+// obersten Tages unter dem festen Kopf.
+function merkeMonat(nr) {
   const schild = document.getElementById('monat-jetzt');
-  const titel = wurzel.querySelector('.titel th');
-  if (!schild || !titel || document.querySelector('dialog[open]')) return;
-  const unten = titel.getBoundingClientRect().bottom;
-  let zeile = document.elementFromPoint(window.innerWidth / 2, unten + 4)?.closest('tr');
-  // Auf einer Zeile ohne Tag gelandet (Monatszeile, der Knopf ganz oben):
-  // es gilt der nächste Tag darunter.
-  while (zeile && !zeile.dataset.tag) zeile = zeile.nextElementSibling;
-  const tag = zeile?.dataset?.tag;
-  if (!tag) return;
-  const text = monatLang.format(tagDatum(tag));
+  if (!schild || !tafel.tage) return;
+  const text = monatLang.format(tagDatum(tagPlus(tafel.von, nr ?? ausschnitt().oben)));
   if (schild.textContent !== text) schild.textContent = text;
 }
 
@@ -680,7 +779,6 @@ function abschnittSicherung() {
             z.daten = neu;
             z.einlesen = null;
             z.meldung = 'Sicherung eingelesen.';
-            z.zurueck = anfangsweite();
             speichern();
             zeichne();
           },
@@ -715,7 +813,6 @@ function abschnittListe() {
         z.daten = z.davor;
         z.davor = null;
         z.meldung = 'Das Einlesen ist zurückgenommen.';
-        z.zurueck = anfangsweite();
         speichern();
         zeichne();
       },
@@ -844,7 +941,6 @@ function ansichtListeZuordnung() {
       z.daten = fuehreEinlesenAus(z.daten, plan, l.ueberschreiben);
       z.liste = null;
       z.meldung = `${mehrzahl(wirksam, 'Eintrag', 'Einträge')} eingelesen.`;
-      z.zurueck = anfangsweite();
       speichern();
       zeichne();
       window.scrollTo(0, 0);
@@ -1095,10 +1191,12 @@ function zeichne() {
   else if (z.liste) inhalt = z.liste.tabelle ? ansichtListeZuordnung() : ansichtListeText();
   else if (z.ansicht === 'mehr') inhalt = ansichtMehr();
   else if (z.ansicht === 'statistik') inhalt = ansichtStatistik(heute);
-  else inhalt = ansichtTabelle(heute);
+  else inhalt = ansichtTabelle();
   // Gefiltert: replaceChildren schriebe ein nacktes false als Text auf die Seite.
   wurzel.replaceChildren(...[inhalt, !z.formular && !z.liste && reiter()].filter(Boolean));
-  if (z.ansicht === 'tabelle') merkeMonat();
+  // Die Zeilen der Tabelle kommen erst jetzt, wo sie in der Seite hängt.
+  richteTafelEin(heute);
+  merkeMonat();
   // Den Namen nur beim Öffnen des Formulars anspringen. Bei jedem
   // Neuzeichnen spränge sonst mitten im Ausfüllen die Tastatur wieder auf.
   wurzel.querySelector('[data-fokus]')?.focus();
@@ -1110,7 +1208,7 @@ let wartet = false;
 window.addEventListener('scroll', () => {
   if (wartet || z.ansicht !== 'tabelle') return;
   wartet = true;
-  requestAnimationFrame(() => { wartet = false; merkeMonat(); });
+  requestAnimationFrame(() => { wartet = false; beimRollen(); });
 }, { passive: true });
 
 // Wer die App abends offen lässt und morgens wieder aufnimmt, soll den neuen
@@ -1122,6 +1220,11 @@ document.addEventListener('visibilitychange', () => {
   zeichne();
   zeigeHeute(false);
 });
+
+// Die App stellt sich beim Öffnen selbst auf heute. Der Browser soll nicht
+// hinterher an die Stelle zurückrollen, an der die Seite vor einem Neuladen
+// stand — sonst stünde dort, wo eben noch heute war, nur leerer Raum.
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 
 // Bittet den Browser, den Speicher nicht von sich aus zu räumen. Mehr als
 // eine Bitte ist es nicht; die Sicherung bleibt der eigentliche Schutz.

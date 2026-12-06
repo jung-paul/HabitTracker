@@ -84,6 +84,62 @@ export function istTag(tag) {
   return typeof tag === 'string' && TAG_FORM.test(tag) && tagKey(tagDatum(tag)) === tag;
 }
 
+// ---------------------------------------------------------------- Tabellenmaße
+//
+// Die Tabelle soll sich über Jahre durchrollen lassen. Alle Zeilen auf
+// einmal aufzubauen dauerte dafür zu lange (gemessen: bei fünf Jahren zwei
+// Sekunden auf einem langsamen Gerät). Deshalb stehen immer nur die Zeilen
+// um den sichtbaren Ausschnitt wirklich da; darüber und darunter ist leerer
+// Raum in genau der Höhe, die die fehlenden Zeilen hätten.
+//
+// Dafür muss sich ausrechnen lassen, wo eine Zeile stünde, ohne dass sie
+// dasteht. Das geht, weil es nur zwei Zeilenhöhen gibt: die eines Tages (hT)
+// und die einer Monatszeile (hM). Eine Monatszeile steht vor dem ersten Tag
+// der Tabelle und vor jedem Monatsersten.
+
+// Wie viele Monatszeilen bis einschließlich Tag nr stehen (nr 0 = erster Tag).
+export function monatszeilenBis(von, nr) {
+  const a = tagDatum(von);
+  const b = tagDatum(tagPlus(von, nr));
+  return (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() + 1;
+}
+
+// Oberkante der Zeile von Tag nr, gemessen vom Anfang der Tabelle.
+export function zeilenlage(von, nr, hT, hM) {
+  return nr * hT + monatszeilenBis(von, nr) * hM;
+}
+
+// Welcher Tag steht auf der Höhe y? Der letzte, dessen Zeile dort oder
+// darüber beginnt — auf einer Monatszeile also der Tag davor. Bleibt immer
+// in der Tabelle (0 … tage − 1).
+export function tagAufHoehe(von, tage, y, hT, hM) {
+  let unten = 0;
+  let oben = tage - 1;
+  while (unten < oben) {
+    const mitte = Math.ceil((unten + oben) / 2);
+    if (zeilenlage(von, mitte, hT, hM) <= y) unten = mitte;
+    else oben = mitte - 1;
+  }
+  return unten;
+}
+
+// Welche Tage gezeichnet werden, wenn die Tage oben … unten zu sehen sind:
+// der Ausschnitt, ein Puffer davor und dahinter, und dann auf ganze Monate
+// gedehnt. Ganze Monate, damit das Gezeichnete immer mit einer Monatszeile
+// beginnt — so ist die Höhe des leeren Raums davor einfach die Lage dieser
+// Monatszeile.
+export function fensterUm(von, tage, oben, unten, puffer) {
+  const a0 = Math.max(0, oben - puffer);
+  const b0 = Math.min(tage - 1, unten + puffer);
+  const erster = tagDatum(tagPlus(von, a0));
+  const letzter = tagDatum(tagPlus(von, b0));
+  const monatsende = new Date(letzter.getFullYear(), letzter.getMonth() + 1, 0).getDate();
+  return {
+    a: Math.max(0, a0 - (erster.getDate() - 1)),
+    b: Math.min(tage - 1, b0 + (monatsende - letzter.getDate())),
+  };
+}
+
 // ---------------------------------------------------------------- Zellen
 
 const klein = (text) => text.toLocaleLowerCase('de');

@@ -105,10 +105,33 @@ async function rundgang(browser) {
   const spaltenliste = (seite) => seite.locator('.eintrag .name').allInnerTexts();
   const passtInDieBreite = (seite) => seite.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
   // Wo die Zeile im Fenster steht, als Anteil der Fensterhöhe (0 oben, 1 unten).
+  // null, wenn sie gerade nicht gezeichnet ist — die Tabelle hält nur die
+  // Zeilen um den sichtbaren Ausschnitt.
   const lage = (seite, sel) => seite.evaluate((s) => {
-    const r = document.querySelector(s).getBoundingClientRect();
+    const zeile = document.querySelector(s);
+    if (!zeile) return null;
+    const r = zeile.getBoundingClientRect();
     return Math.round(((r.top + r.height / 2) / window.innerHeight) * 10) / 10;
   }, sel);
+  // Rollt an eine Stelle ('ende' = ganz nach unten) und wartet zwei Bilder
+  // ab: erst dann hat die Tabelle ihr Fenster nachgeführt.
+  const rolle = (seite, y) => seite.evaluate((ziel) => new Promise((fertig) => {
+    window.scrollTo(0, ziel === 'ende' ? document.documentElement.scrollHeight : ziel);
+    requestAnimationFrame(() => requestAnimationFrame(() => fertig(window.scrollY)));
+  }), y);
+  // Der oberste Tag unter dem festen Kopf, der unterste im Bild, und wie
+  // viele Tageszeilen überhaupt gezeichnet sind.
+  const sichtbar = (seite) => seite.evaluate(() => {
+    const unterKopf = document.querySelector('.titel th').getBoundingClientRect().bottom;
+    const alle = [...document.querySelectorAll('tr[data-tag]')];
+    const drin = alle.filter((z) => { const r = z.getBoundingClientRect(); return r.bottom > unterKopf + 1 && r.top < window.innerHeight - 1; });
+    return [drin[0]?.dataset.tag ?? null, drin[drin.length - 1]?.dataset.tag ?? null, alle.length];
+  });
+  // Wo eine Zeile auf der ganzen Seite steht, auf halbe Punkte genau.
+  const stelle = (seite, tag) => seite.evaluate((t) => {
+    const zeile = document.getElementById(`tag-${t}`);
+    return zeile ? Math.round((zeile.getBoundingClientRect().top + window.scrollY) * 2) / 2 : null;
+  }, tag);
   // Nichts darf abgeschnitten sein: weder ein Datum noch ein Spaltentitel.
   const nichtsAbgeschnitten = (seite) => seite.evaluate(() => {
     const datum = [...document.querySelectorAll('tr[data-tag] th')].every((th) => th.querySelector('.dt').getBoundingClientRect().right <= th.getBoundingClientRect().right);
@@ -126,9 +149,9 @@ async function rundgang(browser) {
   soll('Zeile von heute', await seite.locator(`${HEUTE} th`).innerText(), 'So29.11.');
   soll('Datum und Spaltentitel stehen ganz da', await nichtsAbgeschnitten(seite), [true, true]);
   soll('Monat ist nicht abgeschnitten', await seite.evaluate(() => { const m = document.getElementById('monat-jetzt'); m.textContent = 'September 2026'; const ganz = m.scrollWidth <= m.clientWidth; m.textContent = 'November 2026'; return ganz; }), true);
-  soll('Oben die Vergangenheit, unten die Zukunft',
-    await seite.evaluate(() => { const t = [...document.querySelectorAll('tr[data-tag]')].map((z) => z.dataset.tag); return [t[0], t[t.length - 1], t.join() === [...t].sort().join()]; }),
-    ['2026-09-20', '2026-12-13', true]);
+  soll('Gezeichnet ist nur ein Fenster um heute: oben das Frühere, unten das Spätere',
+    await seite.evaluate(() => { const t = [...document.querySelectorAll('tr[data-tag]')].map((z) => z.dataset.tag); return [t.length < 130, t.includes('2026-11-29'), t.join() === [...t].sort().join()]; }),
+    [true, true, true]);
   soll('Die Zukunft ist vorgemerkt', await steht(seite, '2026-12-05', 1), 'Hamburg');
   await bild(seite, '01-tabelle');
 
@@ -241,17 +264,68 @@ async function rundgang(browser) {
   await knopf(seite, 'Leeren').click();
   await bild(seite, '04-ausgefuellt');
 
-  // Rollen: Monat läuft mit, »Heute« führt zurück, die Tabelle wächst
-  await seite.evaluate(() => window.scrollTo(0, 0));
-  await warte('Kopfleiste folgt beim Rollen', () => seite.locator('#monat-jetzt').innerText(), 'September 2026');
+  // Durchrollen: ohne Knopf von vier Wochen vor dem ersten Eintrag bis in die Zukunft
+  soll('Kein Knopf zum Nachladen', [await knopf(seite, 'Frühere Tage zeigen').count(), await knopf(seite, 'Weitere Tage zeigen').count()], [0, 0]);
+  // Dieselbe Zeile, aus drei verschiedenen Fenstern heraus gemessen, muss an
+  // derselben Stelle der Seite stehen — sonst spränge der Inhalt beim Rollen.
+  const fest = await stelle(seite, '2026-11-10');
+  await rolle(seite, fest - 120);
+  const vonOben = await stelle(seite, '2026-11-10');
+  await rolle(seite, fest - 700);
+  soll('Eine Zeile steht an derselben Stelle, egal welches Fenster gezeichnet ist', [vonOben, await stelle(seite, '2026-11-10')], [fest, fest]);
+
+  await rolle(seite, 0);
+  soll('Ganz oben: vier Wochen vor dem ersten Eintrag', (await sichtbar(seite))[0], '2026-08-23');
+  soll('Kopfleiste folgt beim Rollen', await seite.locator('#monat-jetzt').innerText(), 'August 2026');
   soll('Kopf bleibt beim Rollen oben', await seite.evaluate(() => Math.round(document.querySelector('.titel th').getBoundingClientRect().top)), 52);
-  await knopf(seite, 'Frühere Tage zeigen').click();
-  soll('Frühere Tage: acht Wochen mehr', await seite.locator('tr[data-tag]').first().getAttribute('data-tag'), '2026-07-26');
-  soll('… und die Seite springt dabei nicht', await seite.locator('#monat-jetzt').innerText(), 'September 2026');
+
+  // In Schritten durch die ganze Vergangenheit: an jeder Stelle stehen Zeilen
+  // im Bild, das Datum steigt, und gezeichnet sind nie mehr als ein paar Monate.
+  const gang = await seite.evaluate(async () => {
+    const bild = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const unterKopf = () => document.querySelector('.titel th').getBoundingClientRect().bottom;
+    const oberste = [];
+    let luft = 0;
+    let meiste = 0;
+    let y = 0;
+    for (;;) {
+      window.scrollTo(0, y);
+      await bild();
+      const zeilen = [...document.querySelectorAll('tr[data-tag]')];
+      meiste = Math.max(meiste, zeilen.length);
+      const mitte = document.elementFromPoint(window.innerWidth / 2, (unterKopf() + window.innerHeight) / 2)?.closest('tr');
+      if (!mitte || mitte.classList.contains('luft')) luft += 1;
+      const oben = zeilen.find((z) => z.getBoundingClientRect().bottom > unterKopf() + 1)?.dataset.tag;
+      oberste.push(oben);
+      if (!oben || oben > '2026-11-29') break;
+      y += 500;
+    }
+    return { luft, meiste: meiste < 130, steigt: oberste.every((t, i) => i === 0 || t >= oberste[i - 1]), schritte: oberste.length > 5 };
+  });
+  soll('Beim Durchrollen: nie Luft im Bild, das Datum steigt, wenige Zeilen gezeichnet', gang, { luft: 0, meiste: true, steigt: true, schritte: true });
+
+  // Die Zukunft wächst beim Rollen von selbst
+  const endeVorher = (await sichtbar(seite))[1];
+  await rolle(seite, 'ende');
+  await rolle(seite, 'ende');
+  await rolle(seite, 'ende');
+  const endeNachher = (await sichtbar(seite))[1];
+  soll('Unten angekommen wächst die Tabelle weiter', [endeNachher > '2027-02-01', endeNachher > endeVorher], [true, true]);
+
   await knopf(seite, 'Heute').click();
   await warte('»Heute« führt zurück in die Mitte', () => lage(seite, HEUTE), 0.5);
-  await knopf(seite, 'Weitere Tage zeigen').click();
-  soll('Weitere Tage: vier Wochen mehr', await seite.locator('tr[data-tag]').last().getAttribute('data-tag'), '2027-01-10');
+
+  // Nachtragen ganz oben: die Tabelle bekommt darüber neue leere Wochen, und
+  // die Zeile, in die man getippt hat, bleibt, wo sie war.
+  await rolle(seite, 0);
+  const obenVorher = await zelle(seite, '2026-08-23', 4).evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  await zelle(seite, '2026-08-23', 4).click();
+  soll('Nachtragen in der ersten Zeile', await steht(seite, '2026-08-23', 4), '1');
+  soll('… die Zeile bleibt an ihrer Stelle', await zelle(seite, '2026-08-23', 4).evaluate((el) => Math.round(el.getBoundingClientRect().top)), obenVorher);
+  await rolle(seite, 0);
+  soll('… und darüber stehen neue vier Wochen', (await sichtbar(seite))[0], '2026-07-26');
+  await knopf(seite, 'Tabelle').click();
+  soll('Der Reiter Tabelle führt zu heute', await lage(seite, HEUTE), 0.5);
 
   // Spalten: verschieben, umbenennen, löschen, anlegen bis zur Grenze
   await knopf(seite, 'Einstellungen').click();
@@ -352,9 +426,9 @@ async function rundgang(browser) {
   await knopf(seite, 'Tabelle').click();
   await seite.waitForSelector(HEUTE);
   soll('Tabelle mit den eigenen Spalten', await titel(seite), ['Tag', 'Ort', 'Sport', 'Abends', 'Tee']);
-  soll('Leer: drei Wochen zurück, zwei voraus',
-    [await seite.locator('tr[data-tag]').first().getAttribute('data-tag'), await seite.locator('tr[data-tag]').last().getAttribute('data-tag')],
-    ['2026-11-08', '2026-12-13']);
+  await rolle(seite, 0);
+  soll('Ohne Einträge: vier Wochen zurück zum Nachtragen', (await sichtbar(seite))[0], '2026-11-01');
+  await knopf(seite, 'Tabelle').click();
   soll('Heute zeigt, was fehlt', await seite.locator(`${HEUTE} .platz`).allInnerTexts(), ['Ort', 'Sport']);
   soll('Heute steht in der Mitte', await lage(seite, HEUTE), 0.5);
   await bild(seite, '11-eigene-spalten');
@@ -381,6 +455,10 @@ async function rundgang(browser) {
   soll('Spalten, Einträge und Farben überstehen das Neuladen',
     [await titel(seite), await steht(seite, '2026-11-29', 1), await steht(seite, '2026-11-29', 4), await farbe(seite, '2026-11-29', 2), await farbe(seite, '2026-11-29', 3)],
     [['Tag', 'Ort', 'Sport', 'Abends', 'Tee'], 'Mainz', '1', 'rot', 'gruen']);
+  // Der Browser rollt nach einem Neuladen gern an die alte Stelle zurück;
+  // die App soll trotzdem bei heute aufgehen.
+  await new Promise((r) => setTimeout(r, 300));
+  soll('Nach dem Neuladen steht heute wieder in der Mitte', await lage(seite, HEUTE), 0.5);
 
   await knopf(seite, 'Einstellungen').click();
   const [geladen] = await Promise.all([seite.waitForEvent('download'), knopf(seite, 'Sicherung speichern').click()]);
@@ -544,6 +622,36 @@ async function rundgang(browser) {
   soll('Statistik ohne Spalten: ein Hinweis statt leerer Abschnitte',
     [await seite.locator('.abschnitt').count(), await seite.locator('.einstieg').innerText()],
     [0, 'Hier steht die Auswertung, sobald es Spalten gibt. Lege sie in den Einstellungen an.']);
+  await kontext.close();
+
+  // ---- Jahre an Einträgen: die Tabelle bleibt klein und lässt sich durchrollen
+  ({ kontext, seite } = await oeffne());
+  await seite.goto(ADRESSE);
+  await seite.evaluate(() => {
+    const tage = {};
+    const d = new Date(2026, 10, 29, 12);
+    for (let i = 0; i < 5 * 365; i += 1) {
+      const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      tage[k] = { s1: 'Mainz', ...(i % 7 === 0 ? { s2: 1 } : {}) };
+      d.setDate(d.getDate() - 1);
+    }
+    localStorage.setItem('strichliste.v1', JSON.stringify({
+      version: 1, tage, spalten: [{ id: 's1', titel: 'Ort', art: 'auswahl', vorschlaege: [] }, { id: 's2', titel: 'Kaffee', art: 'zaehler' }],
+    }));
+  });
+  await seite.reload();
+  await seite.waitForSelector(HEUTE);
+  soll('Fünf Jahre: heute in der Mitte, gezeichnet nur wenige Zeilen', [await lage(seite, HEUTE), (await sichtbar(seite))[2] < 130], [0.5, true]);
+  await rolle(seite, 0);
+  // Der erste Eintrag ist der 1.12.2021 (1825 Tage vor dem 29.11.2026), davor vier Wochen Vorlauf.
+  soll('Fünf Jahre: ganz oben steht der Anfang', [(await sichtbar(seite))[0], await seite.locator('#monat-jetzt').innerText()], ['2021-11-03', 'November 2021']);
+  // Mitten hinein springen, weit weg von allem Gezeichneten
+  const halb = await seite.evaluate(() => Math.round(document.documentElement.scrollHeight / 2));
+  await rolle(seite, halb);
+  const mitten = await sichtbar(seite);
+  soll('Fünf Jahre: ein Sprung in die Mitte zeigt sofort Zeilen von dort', [mitten[0] > '2024-01-01' && mitten[0] < '2024-12-31', mitten[2] < 130, await steht(seite, mitten[0], 1)], [true, true, 'Mainz']);
+  await knopf(seite, 'Heute').click();
+  await warte('Fünf Jahre: »Heute« findet zurück', () => lage(seite, HEUTE), 0.5);
   await kontext.close();
 
   // ---- Eine vorhandene Liste einlesen

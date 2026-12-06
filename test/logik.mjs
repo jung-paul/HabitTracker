@@ -5,6 +5,7 @@
 
 import {
   ARTEN, HOECHSTENS_SPALTEN, tagKey, tagPlus, tageZwischen, tageReihe, istTag,
+  monatszeilenBis, zeilenlage, tagAufHoehe, fensterUm,
   saeubere, teile, verbinde, spalte, feld, setzeFeld, naechstesJaNein, leseVorschlaege,
   vorschlaege, angleichen, farbeVon, saeubereSpalte, neueSpaltenId, speichereSpalte,
   entferneSpalte, verschiebeSpalte, leereDaten, ersterTag, zaehleTage,
@@ -61,6 +62,36 @@ pruefe('tageReihe: rückwärts ist leer', tageReihe('2026-12-02', '2026-11-29'),
 pruefe('istTag: echter Tag', istTag('2028-02-29'), true);
 pruefe('istTag: den 31. Februar gibt es nicht', istTag('2026-02-31'), false);
 pruefe('istTag: falsche Form', [istTag('29.11.2026'), istTag('2026-1-5'), istTag(null)], [false, false, false]);
+
+// ---- Tabellenmaße
+// Eine Tabelle ab dem 23.8.2026; Tageszeilen 44 hoch, Monatszeilen 50.
+// Tag 0 ist der 23.8., Tag 9 der 1.9., Tag 39 der 1.10., Tag 70 der 1.11.,
+// Tag 100 der 1.12., Tag 131 der 1.1.2027.
+const AB = '2026-08-23';
+pruefe('Monatszeilen: über dem ersten Tag steht eine', monatszeilenBis(AB, 0), 1);
+pruefe('Monatszeilen: bis zum Monatsletzten bleibt es bei der einen', monatszeilenBis(AB, 8), 1);
+pruefe('Monatszeilen: am Monatsersten kommt eine dazu', monatszeilenBis(AB, 9), 2);
+pruefe('Monatszeilen über den Jahreswechsel', [monatszeilenBis(AB, 130), monatszeilenBis(AB, 131)], [5, 6]);
+pruefe('Zeilenlage: der erste Tag steht unter seiner Monatszeile', zeilenlage(AB, 0, 44, 50), 50);
+pruefe('Zeilenlage: jeder Tag eine Zeile tiefer', zeilenlage(AB, 8, 44, 50), 8 * 44 + 50);
+pruefe('Zeilenlage: nach dem Monatswechsel eine Monatszeile mehr', zeilenlage(AB, 9, 44, 50), 9 * 44 + 2 * 50);
+pruefe('Zeilenlage rechnet auch mit krummen Höhen', zeilenlage(AB, 9, 44.5, 49.25), 9 * 44.5 + 2 * 49.25);
+
+const auf = (y) => tagAufHoehe(AB, 400, y, 44, 50);
+pruefe('Tag auf Höhe: am Anfang und darüber der erste', [auf(0), auf(-500), auf(49)], [0, 0, 0]);
+pruefe('Tag auf Höhe: weit unter dem Ende der letzte', auf(1e9), 399);
+pruefe('Tag auf Höhe: Oberkante und Unterkante einer Zeile sind derselbe Tag',
+  [auf(zeilenlage(AB, 57, 44, 50)), auf(zeilenlage(AB, 57, 44, 50) + 43.9)], [57, 57]);
+pruefe('Tag auf Höhe: auf einer Monatszeile gilt der Tag davor', auf(zeilenlage(AB, 9, 44, 50) - 1), 8);
+pruefe('Tag auf Höhe ist die Umkehrung der Zeilenlage, für jeden Tag',
+  tageReihe('2026-01-01', '2027-02-04').every((_, nr) => auf(zeilenlage(AB, nr, 44, 50)) === nr), true);
+
+pruefe('Fenster: Ausschnitt plus Puffer, auf ganze Monate gedehnt', fensterUm(AB, 400, 100, 115, 21), { a: 70, b: 161 });
+pruefe('Fenster am Anfang der Tabelle beginnt beim ersten Tag', fensterUm(AB, 400, 3, 10, 21), { a: 0, b: 38 });
+pruefe('Fenster am Ende der Tabelle endet beim letzten Tag', fensterUm(AB, 120, 110, 119, 21), { a: 70, b: 119 });
+pruefe('Fenster beginnt immer an einem Monatsersten oder am ersten Tag',
+  [0, 20, 150, 399].map((nr) => { const { a } = fensterUm(AB, 400, nr, nr, 21); return a === 0 || tagPlus(AB, a).endsWith('-01'); }), [true, true, true, true]);
+pruefe('Fenster bleibt klein, egal wie lang die Tabelle ist', (({ a, b }) => b - a < 130)(fensterUm('2016-01-01', 4000, 2000, 2016, 21)), true);
 
 // ---- Zellen
 pruefe('Drei Arten von Spalten', ARTEN, ['auswahl', 'janein', 'zaehler']);

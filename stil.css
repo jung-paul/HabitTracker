@@ -259,7 +259,9 @@ svg { display: block; }
   text-align: left;
 }
 
-.weiter td { padding: 10px 0; text-align: center; }
+/* Leerer Raum anstelle der Zeilen, die gerade nicht gezeichnet sind. Seine
+   Höhe setzt app.js; hier nur, dass er sonst nichts mitbringt. */
+.luft td { border: 0; }
 
 .tag th, .tag td { height: var(--zeile); border-bottom: 1px solid var(--linie); }
 
